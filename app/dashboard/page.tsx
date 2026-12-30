@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Users, CheckCircle2, Zap, TrendingDown, Activity, Shield, MapPin } from "lucide-react";
 import { BarChart, Bar, PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { createClient } from "@/lib/supabase";
-import { getDemoRecords, isDemoMode } from "@/lib/demo-mode";
 
 const FORECAST = [
   { month:"Jul", high:46, medium:667 },{ month:"Aug", high:44, medium:660 },
@@ -49,43 +48,31 @@ export default function DashboardPage() {
   const [riskPie, setRiskPie]   = useState<any[]>([]);
   const [loading, setLoading]   = useState(true);
   const [riskValues, setRiskValues] = useState<string[]>([]);
-  const [usingDemoData, setUsingDemoData] = useState(false);
 
   useEffect(() => {
     async function load() {
-      // Fetch ALL records in batches or fallback to deterministic offline dataset
       let all: any[] = [];
-      let demoActive = isDemoMode();
-      if (demoActive) {
-        all = getDemoRecords();
-      } else {
-        const supabase = createClient();
-        const { data: sample } = await supabase.from("child_records").select("risk_label").limit(10);
-        const uniqueRisk = Array.from(new Set((sample??[]).map((r:any) => r.risk_label))).filter(Boolean);
-        setRiskValues(uniqueRisk);
+      const supabase = createClient();
+      const { data: sample } = await supabase.from("child_records").select("risk_label").limit(10);
+      const uniqueRisk = Array.from(new Set((sample??[]).map((r:any) => r.risk_label))).filter(Boolean);
+      setRiskValues(uniqueRisk);
 
-        try {
-          let from = 0;
-          const batchSize = 1000;
-          while (true) {
-            const { data: batch, error: batchError } = await supabase
-              .from("child_records")
-              .select("risk_label,district,iron_deficiency,vitamin_a_deficiency,protein_deficiency,zinc_deficiency,stunting,wasting,underweight,vaccination_status,breastfeeding,poshan_abhiyaan")
-              .range(from, from + batchSize - 1);
-            if (batchError || !batch || batch.length === 0) break;
-            all = [...all, ...batch];
-            if (batch.length < batchSize) break;
-            from += batchSize;
-          }
-        } catch {
-          all = [];
+      try {
+        let from = 0;
+        const batchSize = 1000;
+        while (true) {
+          const { data: batch, error: batchError } = await supabase
+            .from("child_records")
+            .select("risk_label,district,iron_deficiency,vitamin_a_deficiency,protein_deficiency,zinc_deficiency,stunting,wasting,underweight,vaccination_status,breastfeeding,poshan_abhiyaan")
+            .range(from, from + batchSize - 1);
+          if (batchError || !batch || batch.length === 0) break;
+          all = [...all, ...batch];
+          if (batch.length < batchSize) break;
+          from += batchSize;
         }
-        if (all.length === 0) {
-          all = getDemoRecords();
-          demoActive = true;
-        }
+      } catch {
+        all = [];
       }
-      setUsingDemoData(demoActive);
 
       // Detect High/Medium/Low patterns
       const isHigh   = (v:string) => v?.toLowerCase().includes("high");
@@ -146,11 +133,9 @@ export default function DashboardPage() {
           <h1 style={{ fontSize:26, fontWeight:800, color:"white", letterSpacing:"-0.02em" }}>Executive Overview</h1>
           <p style={{ fontSize:13, color:"#64748b", marginTop:4 }}>Real-time child nutrition analytics across Karnataka · {stats.total.toLocaleString()} records</p>
         </div>
-        <div style={{ display:"flex", alignItems:"center", gap:8, padding:"6px 14px", borderRadius:999, background: usingDemoData ? "rgba(245,158,11,0.1)" : "rgba(20,184,166,0.1)", border: usingDemoData ? "1px solid rgba(245,158,11,0.22)" : "1px solid rgba(20,184,166,0.15)" }}>
-          <div className="live-dot" style={{ width:7, height:7, borderRadius:"50%", background: usingDemoData ? "#f59e0b" : "#14b8a6" }} />
-          <span style={{ fontSize:11, color: usingDemoData ? "#fbbf24" : "#14b8a6", fontWeight:600, fontFamily:"monospace" }}>
-            {usingDemoData ? "DEMO SANDBOX" : "LIVE DATABASE"}
-          </span>
+        <div style={{ display:"flex", alignItems:"center", gap:8, padding:"6px 14px", borderRadius:999, background:"rgba(20,184,166,0.1)", border:"1px solid rgba(20,184,166,0.15)" }}>
+          <div className="live-dot" style={{ width:7, height:7, borderRadius:"50%", background:"#14b8a6" }} />
+          <span style={{ fontSize:11, color:"#14b8a6", fontWeight:600, fontFamily:"monospace" }}>LIVE DATABASE</span>
         </div>
       </div>
 
@@ -211,9 +196,7 @@ export default function DashboardPage() {
       <div style={{ display:"grid", gridTemplateColumns:"1.5fr 1fr", gap:20, marginBottom:20 }}>
         <div className="glass" style={{ borderRadius:16, padding:22 }}>
           <h3 style={{ fontSize:13, fontWeight:600, color:"white", marginBottom:4 }}>District-wise Risk Distribution</h3>
-          <p style={{ fontSize:11, color:"#64748b", marginBottom:16 }}>
-            {usingDemoData ? "Synthetic demo dataset (5,000 Karnataka records)" : "Real-time data from Supabase"}
-          </p>
+          <p style={{ fontSize:11, color:"#64748b", marginBottom:16 }}>Real-time data from Supabase</p>
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={distData} margin={{ bottom:20 }}>
               <XAxis dataKey="district" tick={{ fontSize:9, fill:"#64748b" }} interval={0} angle={-30} textAnchor="end" height={50} />

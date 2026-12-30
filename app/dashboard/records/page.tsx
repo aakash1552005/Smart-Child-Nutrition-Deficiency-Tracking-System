@@ -2,7 +2,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { Search, Download, RefreshCw } from "lucide-react";
 import { createClient } from "@/lib/supabase";
-import { getDemoRecords, isDemoMode } from "@/lib/demo-mode";
 import { DISTRICTS } from "@/lib/mock-data";
 
 const RISK_COLORS: Record<string,{color:string;bg:string}> = {
@@ -45,23 +44,6 @@ export default function RecordsPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const filterDemo = () => {
-      const filtered = getDemoRecords().filter((r) => {
-        if (district !== "All" && r.district !== district) return false;
-        if (risk !== "All" && !r.risk_label.toLowerCase().includes(risk.toLowerCase())) return false;
-        if (search && !r.child_id.toLowerCase().includes(search.toLowerCase())) return false;
-        return true;
-      });
-      setRecords(filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE));
-      setTotal(filtered.length);
-      setLoading(false);
-    };
-
-    if (isDemoMode()) {
-      filterDemo();
-      return;
-    }
-
     try {
       const supabase = createClient();
       let query = supabase.from("child_records").select("*", { count:"exact" });
@@ -69,16 +51,14 @@ export default function RecordsPage() {
       if (risk !== "All") query = query.ilike("risk_label", `%${risk}%`);
       if (search) query = query.ilike("child_id", `%${search}%`);
       query = query.order("child_id").range(page*PAGE_SIZE, (page+1)*PAGE_SIZE-1);
-      const { data, count, error } = await query;
-      if (error) {
-        filterDemo();
-        return;
-      }
+      const { data, count } = await query;
       setRecords(data ?? []);
       setTotal(count ?? 0);
-      setLoading(false);
     } catch {
-      filterDemo();
+      setRecords([]);
+      setTotal(0);
+    } finally {
+      setLoading(false);
     }
   }, [district, risk, search, page]);
 

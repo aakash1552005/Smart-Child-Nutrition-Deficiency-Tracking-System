@@ -2,7 +2,6 @@
 import { useState, useEffect } from "react";
 import { Gift, TrendingUp, Users, AlertCircle, Search, ChevronDown, UserX, CheckCircle2 } from "lucide-react";
 import { createClient } from "@/lib/supabase";
-import { getDemoRecords, isDemoMode } from "@/lib/demo-mode";
 import { DISTRICTS } from "@/lib/mock-data";
 
 const SCHEMES = [
@@ -26,11 +25,6 @@ export default function SchemesPage() {
 
   useEffect(() => {
     async function load() {
-      if (isDemoMode()) {
-        setAllRecords(getDemoRecords());
-        setLoading(false);
-        return;
-      }
       const supabase = createClient();
       let all: any[] = [];
       try {
@@ -47,7 +41,7 @@ export default function SchemesPage() {
       } catch {
         all = [];
       }
-      setAllRecords(all.length ? all : getDemoRecords());
+      setAllRecords(all);
       setLoading(false);
     }
     load();

@@ -1,7 +1,6 @@
 "use client";
 import { useState } from "react";
 import { createClient } from "@/lib/supabase";
-import { setDemoMode } from "@/lib/demo-mode";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Activity } from "lucide-react";
 
@@ -24,7 +23,6 @@ export default function AuthPage() {
       if (mode === "signin") {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
-        setDemoMode(false);
         router.push("/dashboard");
       } else {
         const { error } = await supabase.auth.signUp({
@@ -38,18 +36,13 @@ export default function AuthPage() {
     } catch (err: any) {
       const raw = String(err?.message || "");
       if (raw.toLowerCase().includes("failed to fetch") || raw.toLowerCase().includes("networkerror")) {
-        setError("Unable to reach Supabase Auth (Failed to fetch). The free-tier database may be paused or unreachable—restore it in Supabase or use Offline Demo Mode below.");
+        setError("Unable to reach Supabase Auth (Failed to fetch). Check your internet connection or verify that the Supabase project is active.");
       } else {
         setError(raw || "Something went wrong.");
       }
     } finally {
       setLoading(false);
     }
-  }
-
-  function enterDemoMode() {
-    setDemoMode(true);
-    router.push("/dashboard");
   }
 
   return (
@@ -153,12 +146,6 @@ export default function AuthPage() {
                 {loading ? "Please wait..." : mode === "signin" ? "Sign In" : "Create Account"}
               </button>
             </form>
-            <div style={{ marginTop:16, paddingTop:16, borderTop:"1px solid rgba(148,163,184,0.12)" }}>
-              <button type="button" onClick={enterDemoMode}
-                style={{ width:"100%", padding:"12px", borderRadius:12, border:"1px solid rgba(20,184,166,0.35)", background:"rgba(20,184,166,0.08)", color:"#5eead4", cursor:"pointer", fontSize:13, fontWeight:600 }}>
-                Continue in Offline Demo Mode (5,000-Record Sandbox)
-              </button>
-            </div>
           </div>
           <p style={{ textAlign:"center", color:"#475569", fontSize:12, marginTop:20 }}>
             Smart Public Nutrition Deficiency Tracking System<br />Karnataka WCD Department

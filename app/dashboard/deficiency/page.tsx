@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { RadarChart, PolarGrid, PolarAngleAxis, Radar, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis } from "recharts";
 import { Microscope, AlertTriangle, TrendingDown, TrendingUp, Trophy } from "lucide-react";
 import { createClient } from "@/lib/supabase";
-import { getDemoRecords, isDemoMode } from "@/lib/demo-mode";
 
 const DEF_KEYS   = ["iron_deficiency","vitamin_a_deficiency","protein_deficiency","zinc_deficiency","stunting","wasting","underweight"];
 const DEF_LABELS = ["Iron Deficiency","Vitamin A Deficiency","Protein Deficiency","Zinc Deficiency","Stunting","Wasting","Underweight"];
@@ -49,21 +48,13 @@ export default function DeficiencyPage() {
 
   useEffect(() => {
     async function load() {
-      const loadDemo = () => {
-        const all = getDemoRecords();
-        setTotal(all.length);
-        setCounts(DEF_KEYS.map((k) => all.filter((r: any) => r[k] === 1).length));
-        setLoading(false);
-      };
-      if (isDemoMode()) {
-        loadDemo();
-        return;
-      }
       try {
         const supabase = createClient();
         const { count: n, error } = await supabase.from("child_records").select("*", { count:"exact", head:true });
         if (error || !n) {
-          loadDemo();
+          setTotal(0);
+          setCounts(DEF_KEYS.map(() => 0));
+          setLoading(false);
           return;
         }
         setTotal(n);
@@ -71,9 +62,11 @@ export default function DeficiencyPage() {
           DEF_KEYS.map(k => supabase.from("child_records").select("*", { count:"exact", head:true }).eq(k, 1))
         );
         setCounts(results.map(r => r.count ?? 0));
-        setLoading(false);
       } catch {
-        loadDemo();
+        setTotal(0);
+        setCounts(DEF_KEYS.map(() => 0));
+      } finally {
+        setLoading(false);
       }
     }
     load();

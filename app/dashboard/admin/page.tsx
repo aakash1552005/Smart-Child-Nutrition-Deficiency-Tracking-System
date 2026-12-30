@@ -2,7 +2,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Settings, Database, Users, Download, RefreshCw, Shield, Plus, X, Check, AlertTriangle, Eye, EyeOff, Trash2, Edit2, ChevronRight, Activity } from "lucide-react";
 import { createClient } from "@/lib/supabase";
-import { isDemoMode } from "@/lib/demo-mode";
 import { checkHealth } from "@/lib/ml-api";
 import { DISTRICTS } from "@/lib/mock-data";
 
@@ -63,17 +62,13 @@ function OverviewTab() {
 
   useEffect(() => {
     async function probe() {
-      if (isDemoMode()) {
-        setDbState({ ok: false, status: "Demo Sandbox", detail: "Offline 5,000-record deterministic fallback" });
-      } else {
-        try {
-          const supabase = createClient();
-          const { count, error } = await supabase.from("child_records").select("*", { count: "exact", head: true });
-          if (error) throw error;
-          setDbState({ ok: true, status: "Connected", detail: `Supabase PostgreSQL · ${(count ?? 0).toLocaleString()} records` });
-        } catch {
-          setDbState({ ok: false, status: "Offline / Paused", detail: "Supabase unreachable — enable Demo Sandbox" });
-        }
+      try {
+        const supabase = createClient();
+        const { count, error } = await supabase.from("child_records").select("*", { count: "exact", head: true });
+        if (error) throw error;
+        setDbState({ ok: true, status: "Connected", detail: `Supabase PostgreSQL · ${(count ?? 0).toLocaleString()} records` });
+      } catch {
+        setDbState({ ok: false, status: "Offline / Error", detail: "Supabase PostgreSQL unreachable or query failed" });
       }
 
       const t0 = performance.now();
@@ -117,7 +112,7 @@ function OverviewTab() {
             ["Deployment","Vercel (Production)"],
             ["CI/CD","GitHub Actions (Lint + Typecheck + Build)"],
             ["ML Backend","Flask + Pydantic v2 + XGBoost + LightGBM + RandomForest"],
-            ["Auth","Supabase Auth + Offline Demo Sandbox"],
+            ["Auth","Supabase Auth"],
           ].map(([k,v]) => (
             <div key={k} style={{ display:"flex", gap:12, fontFamily:"monospace", fontSize:12 }}>
               <span style={{ color:"#64748b", minWidth:120 }}>{k}</span>
