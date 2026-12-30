@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import { Gift, TrendingUp, Users, AlertCircle, Search, ChevronDown, UserX, CheckCircle2 } from "lucide-react";
 import { createClient } from "@/lib/supabase";
+import { getDemoRecords, isDemoMode } from "@/lib/demo-mode";
 import { DISTRICTS } from "@/lib/mock-data";
 
 const SCHEMES = [
@@ -25,19 +26,28 @@ export default function SchemesPage() {
 
   useEffect(() => {
     async function load() {
+      if (isDemoMode()) {
+        setAllRecords(getDemoRecords());
+        setLoading(false);
+        return;
+      }
       const supabase = createClient();
       let all: any[] = [];
-      let from = 0;
-      while (true) {
-        const { data } = await supabase.from("child_records")
-          .select("child_id,age_months,gender,district,risk_label,poshan_abhiyaan,icds_enrolled,mid_day_meal,vaccination_status,breastfeeding")
-          .range(from, from + 999);
-        if (!data || data.length === 0) break;
-        all = [...all, ...data];
-        if (data.length < 1000) break;
-        from += 1000;
+      try {
+        let from = 0;
+        while (true) {
+          const { data, error } = await supabase.from("child_records")
+            .select("child_id,age_months,gender,district,risk_label,poshan_abhiyaan,icds_enrolled,mid_day_meal,vaccination_status,breastfeeding")
+            .range(from, from + 999);
+          if (error || !data || data.length === 0) break;
+          all = [...all, ...data];
+          if (data.length < 1000) break;
+          from += 1000;
+        }
+      } catch {
+        all = [];
       }
-      setAllRecords(all);
+      setAllRecords(all.length ? all : getDemoRecords());
       setLoading(false);
     }
     load();

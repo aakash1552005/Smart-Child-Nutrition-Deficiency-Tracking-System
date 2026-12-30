@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Users, CheckCircle2, Zap, TrendingDown, Activity, Shield, MapPin } from "lucide-react";
 import { BarChart, Bar, PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { createClient } from "@/lib/supabase";
+import { getDemoRecords, isDemoMode } from "@/lib/demo-mode";
 
 const FORECAST = [
   { month:"Jul", high:46, medium:667 },{ month:"Aug", high:44, medium:660 },
@@ -55,7 +56,7 @@ export default function DashboardPage() {
 
       // First, detect actual risk_label values
       const { data: sample } = await supabase.from("child_records").select("risk_label").limit(10);
-      const uniqueRisk = [...new Set((sample??[]).map((r:any) => r.risk_label))].filter(Boolean);
+      const uniqueRisk = Array.from(new Set((sample??[]).map((r:any) => r.risk_label))).filter(Boolean);
       setRiskValues(uniqueRisk);
 
       // Detect High/Medium/Low patterns
@@ -63,19 +64,30 @@ export default function DashboardPage() {
       const isMedium = (v:string) => v?.toLowerCase().includes("medium") || v?.toLowerCase().includes("mod");
       const isLow    = (v:string) => v?.toLowerCase().includes("low");
 
-      // Fetch ALL records in batches (Supabase limit is 1000 per call)
+      // Fetch ALL records in batches or fallback to deterministic offline dataset
       let all: any[] = [];
-      let from = 0;
-      const batchSize = 1000;
-      while (true) {
-        const { data: batch } = await supabase
-          .from("child_records")
-          .select("risk_label,district,iron_deficiency,vitamin_a_deficiency,protein_deficiency,zinc_deficiency,stunting,wasting,underweight,vaccination_status,breastfeeding,poshan_abhiyaan")
-          .range(from, from + batchSize - 1);
-        if (!batch || batch.length === 0) break;
-        all = [...all, ...batch];
-        if (batch.length < batchSize) break;
-        from += batchSize;
+      if (isDemoMode()) {
+        all = getDemoRecords();
+      } else {
+        try {
+          let from = 0;
+          const batchSize = 1000;
+          while (true) {
+            const { data: batch, error: batchError } = await supabase
+              .from("child_records")
+              .select("risk_label,district,iron_deficiency,vitamin_a_deficiency,protein_deficiency,zinc_deficiency,stunting,wasting,underweight,vaccination_status,breastfeeding,poshan_abhiyaan")
+              .range(from, from + batchSize - 1);
+            if (batchError || !batch || batch.length === 0) break;
+            all = [...all, ...batch];
+            if (batch.length < batchSize) break;
+            from += batchSize;
+          }
+        } catch {
+          all = [];
+        }
+        if (all.length === 0) {
+          all = getDemoRecords();
+        }
       }
       const total = all.length;
       const high   = all.filter((r:any) => isHigh(r.risk_label)).length;

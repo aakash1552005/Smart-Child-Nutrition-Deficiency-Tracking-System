@@ -50,6 +50,7 @@ export default function RiskPage() {
   const [defResult, setDefResult] = useState<any>(null);
   const [loading, setLoading]   = useState(false);
   const [apiMode, setApiMode]   = useState<"ml"|"fallback">("ml");
+  const [formError, setFormError] = useState("");
 
   function fallbackPredict() {
     const wt = parseFloat(weight) || 9.2;
@@ -67,16 +68,34 @@ export default function RiskPage() {
   }
 
   async function submit() {
+    setFormError("");
+    const ageNum = parseFloat(age);
+    const wtNum = parseFloat(weight);
+    const htNum = parseFloat(height);
+    if (Number.isNaN(ageNum) || ageNum < 0 || ageNum > 60) {
+      setFormError("Age must be between 0 and 60 months.");
+      return;
+    }
+    if (Number.isNaN(wtNum) || wtNum < 1.5 || wtNum > 40) {
+      setFormError("Weight must be between 1.5 and 40.0 kg.");
+      return;
+    }
+    if (Number.isNaN(htNum) || htNum < 40 || htNum > 150) {
+      setFormError("Height must be between 40 and 150 cm.");
+      return;
+    }
+
     setLoading(true);
     const payload = {
-      age_months: parseInt(age)||24,
-      gender: parseInt(gender),
+      age_months: ageNum,
+      gender: parseInt(gender, 10),
       district,
-      mother_edu: parseInt(motherEdu),
-      income_level: parseInt(income),
+      mother_edu: parseInt(motherEdu, 10),
+      income_level: parseInt(income, 10),
       scheme_enrolled: scheme?1:0,
-      weight_kg: parseFloat(weight)||9.2,
-      height_cm: parseFloat(height)||78.5,
+      vaccination_status: scheme ? "Complete" : "Partial",
+      weight_kg: wtNum,
+      height_cm: htNum,
       vitamin_a: vitA?1:0,
       iron: iron?1:0,
       underweight: uw?1:0,
@@ -108,10 +127,15 @@ export default function RiskPage() {
           color: apiMode==="ml"&&result ? "#34d399" : "#f59e0b",
           border:`1px solid ${apiMode==="ml"&&result?"rgba(52,211,153,0.2)":"rgba(245,158,11,0.2)"}`,
           fontWeight:500 }}>
-          {apiMode==="ml"&&result ? "🟢 XGBoost+LGBM+RF Ensemble" : "⚡ AI Risk Engine"}
+          {apiMode==="ml"&&result ? "🟢 XGBoost+LGBM+RF Ensemble" : result ? "⚠️ Offline Heuristic Fallback" : "⚡ AI Risk Engine"}
         </span>
       </div>
       <p style={{ fontSize:13, color:"#94a3b8", marginBottom:24 }}>Real ML predictions — XGBoost + LightGBM + RandomForest ensemble</p>
+      {formError && (
+        <div style={{ marginBottom:16, padding:"10px 14px", borderRadius:10, background:"rgba(239,68,68,0.12)", border:"1px solid rgba(239,68,68,0.3)", color:"#fca5a5", fontSize:13 }}>
+          {formError}
+        </div>
+      )}
 
       <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:20 }}>
         <div className="glass" style={{ borderRadius:16, padding:24 }}>

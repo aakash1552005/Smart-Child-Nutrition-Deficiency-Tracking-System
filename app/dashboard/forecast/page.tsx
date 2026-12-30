@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, AreaChart, Area } from "recharts";
 import { TrendingDown, AlertTriangle, Search, ChevronDown, ChevronUp } from "lucide-react";
 import { createClient } from "@/lib/supabase";
+import { getDemoRecords, isDemoMode } from "@/lib/demo-mode";
 import { getForecast } from "@/lib/ml-api";
 
 const MONTHS = ["Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -57,22 +58,39 @@ export default function ForecastPage() {
         setForecast(MONTHS.map((m,i) => ({ month:m, high_predicted:46-i*2, medium_predicted:667-i*11 })));
       }
 
-      // Fetch high risk children from Supabase
-      const { data: highData } = await supabase
-        .from("child_records")
-        .select("child_id,age_months,gender,district,risk_label,iron_deficiency,vitamin_a_deficiency,protein_deficiency,zinc_deficiency,stunting,wasting,underweight,vaccination_status,poshan_abhiyaan")
-        .or("risk_label.eq.High Risk,risk_label.eq.High,risk_label.ilike.%high%")
-        .limit(200);
+      const loadDemoRisks = () => {
+        const demo = getDemoRecords();
+        setHighRisk(demo.filter((r) => r.risk_label === "High").slice(0, 200));
+        setMedRisk(demo.filter((r) => r.risk_label === "Medium").slice(0, 200));
+      };
 
-      // Fetch medium risk children
-      const { data: medData } = await supabase
-        .from("child_records")
-        .select("child_id,age_months,gender,district,risk_label,iron_deficiency,vitamin_a_deficiency,protein_deficiency,zinc_deficiency,stunting,wasting,underweight,vaccination_status,poshan_abhiyaan")
-        .or("risk_label.eq.Medium Risk,risk_label.eq.Medium,risk_label.ilike.%medium%")
-        .limit(200);
-
-      setHighRisk(highData ?? []);
-      setMedRisk(medData ?? []);
+      if (isDemoMode()) {
+        loadDemoRisks();
+      } else {
+        try {
+          // Fetch high & medium risk children from Supabase
+          const [{ data: highData, error: highErr }, { data: medData }] = await Promise.all([
+            supabase
+              .from("child_records")
+              .select("child_id,age_months,gender,district,risk_label,iron_deficiency,vitamin_a_deficiency,protein_deficiency,zinc_deficiency,stunting,wasting,underweight,vaccination_status,poshan_abhiyaan")
+              .or("risk_label.eq.High Risk,risk_label.eq.High,risk_label.ilike.%high%")
+              .limit(200),
+            supabase
+              .from("child_records")
+              .select("child_id,age_months,gender,district,risk_label,iron_deficiency,vitamin_a_deficiency,protein_deficiency,zinc_deficiency,stunting,wasting,underweight,vaccination_status,poshan_abhiyaan")
+              .or("risk_label.eq.Medium Risk,risk_label.eq.Medium,risk_label.ilike.%medium%")
+              .limit(200),
+          ]);
+          if (highErr || !highData) {
+            loadDemoRisks();
+          } else {
+            setHighRisk(highData);
+            setMedRisk(medData ?? []);
+          }
+        } catch {
+          loadDemoRisks();
+        }
+      }
       setLoading(false);
     }
     load();

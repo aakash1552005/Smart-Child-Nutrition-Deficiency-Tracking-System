@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Activity, Users, AlertTriangle, Microscope, Gift, Brain, TrendingUp, Settings, LogOut, X, Menu } from "lucide-react";
 import { createClient } from "@/lib/supabase";
+import { isDemoMode, setDemoMode } from "@/lib/demo-mode";
 
 const NAV = [
   { href:"/dashboard", icon:Activity, label:"Executive Overview" },
@@ -35,34 +36,53 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [open, setOpen] = useState(false);
   const [stats, setStats] = useState({ total: 5000, high: 66 });
   const [user, setUser] = useState<{ email?: string; name?: string } | null>(null);
-  const supabase = createClient();
+  const [demo, setDemo] = useState(false);
 
   useEffect(() => {
+    const supabase = createClient();
     async function checkAuthAndLoadData() {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
-      if (!authUser) {
-        router.push("/auth");
+      if (isDemoMode()) {
+        setDemo(true);
+        setUser({ email: "demo@karnataka-cnit.local", name: "Demo Evaluator" });
+        setStats({ total: 5000, high: 66 });
         return;
       }
-      setUser({
-        email: authUser.email,
-        name: authUser.user_metadata?.full_name || authUser.email?.split("@")[0] || "Portal User",
-      });
 
-      const [totalRes, highRes] = await Promise.all([
-        supabase.from("child_records").select("*", { count:"exact", head:true }),
-        supabase.from("child_records").select("*", { count:"exact", head:true }).ilike("risk_label", "%high%"),
-      ]);
-      setStats({
-        total: totalRes.count ?? 5000,
-        high:  highRes.count ?? 66,
-      });
+      try {
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        if (!authUser) {
+          router.push("/auth");
+          return;
+        }
+        setUser({
+          email: authUser.email,
+          name: authUser.user_metadata?.full_name || authUser.email?.split("@")[0] || "Portal User",
+        });
+
+        const [totalRes, highRes] = await Promise.all([
+          supabase.from("child_records").select("*", { count:"exact", head:true }),
+          supabase.from("child_records").select("*", { count:"exact", head:true }).ilike("risk_label", "%high%"),
+        ]);
+        if (totalRes.error) {
+          setDemo(true);
+          setStats({ total: 5000, high: 66 });
+          return;
+        }
+        setStats({
+          total: totalRes.count ?? 0,
+          high:  highRes.count ?? 0,
+        });
+      } catch {
+        router.push("/auth");
+      }
     }
     checkAuthAndLoadData();
   }, [router]);
 
   async function signOut() {
-    await supabase.auth.signOut();
+    setDemoMode(false);
+    const supabase = createClient();
+    await supabase.auth.signOut().catch(() => {});
     router.push("/auth");
   }
 
@@ -140,8 +160,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <Menu size={20} />
             </button>
             <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-              <div className="live-dot" style={{ width:8, height:8, borderRadius:"50%", background:"#14b8a6" }} />
-              <span style={{ fontSize:12, color:"#14b8a6", fontFamily:"monospace", fontWeight:500 }}>LIVE</span>
+              <div className={demo ? "" : "live-dot"} style={{ width:8, height:8, borderRadius:"50%", background: demo ? "#f59e0b" : "#14b8a6" }} />
+              <span style={{ fontSize:12, color: demo ? "#f59e0b" : "#14b8a6", fontFamily:"monospace", fontWeight:500 }}>{demo ? "DEMO SANDBOX" : "LIVE"}</span>
             </div>
           </div>
 

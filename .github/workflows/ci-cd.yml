@@ -3,14 +3,17 @@ name: CI/CD
 on:
   push:
     branches: [master, main]
+  pull_request:
+    branches: [master, main]
 
 jobs:
   build:
-    name: Build
+    name: Lint, Typecheck & Build
     runs-on: ubuntu-latest
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co' }}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder-anon-key' }}
+      NEXT_PUBLIC_ML_API_URL: ${{ secrets.NEXT_PUBLIC_ML_API_URL || 'https://cnit-ml-backend.onrender.com' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,5 +21,6 @@ jobs:
           node-version: "20"
           cache: "npm"
       - run: npm ci
+      - run: npm run lint
+      - run: npx tsc --noEmit
       - run: npm run build
-

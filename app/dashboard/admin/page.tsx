@@ -2,6 +2,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { Settings, Database, Users, Download, RefreshCw, Shield, Plus, X, Check, AlertTriangle, Eye, EyeOff, Trash2, Edit2, ChevronRight, Activity } from "lucide-react";
 import { createClient } from "@/lib/supabase";
+import { isDemoMode } from "@/lib/demo-mode";
+import { checkHealth } from "@/lib/ml-api";
 import { DISTRICTS } from "@/lib/mock-data";
 
 type Tab = "overview" | "sync" | "export" | "users" | "audit" | "add_child" | "system";
@@ -48,17 +50,53 @@ function SectionHeader({ title, sub }: { title:string; sub:string }) {
 
 // ── TABS ──────────────────────────────────────────────
 function OverviewTab() {
+  const [dbState, setDbState] = useState<{ ok: boolean; status: string; detail: string }>({
+    ok: false,
+    status: "Checking...",
+    detail: "Probing Supabase PostgreSQL",
+  });
+  const [apiState, setApiState] = useState<{ ok: boolean; status: string; detail: string }>({
+    ok: false,
+    status: "Checking...",
+    detail: "Probing Flask ML API",
+  });
+
+  useEffect(() => {
+    async function probe() {
+      if (isDemoMode()) {
+        setDbState({ ok: false, status: "Demo Sandbox", detail: "Offline 5,000-record deterministic fallback" });
+      } else {
+        try {
+          const supabase = createClient();
+          const { count, error } = await supabase.from("child_records").select("*", { count: "exact", head: true });
+          if (error) throw error;
+          setDbState({ ok: true, status: "Connected", detail: `Supabase PostgreSQL · ${(count ?? 0).toLocaleString()} records` });
+        } catch {
+          setDbState({ ok: false, status: "Offline / Paused", detail: "Supabase unreachable — enable Demo Sandbox" });
+        }
+      }
+
+      const t0 = performance.now();
+      try {
+        const h = await checkHealth();
+        const ms = Math.round(performance.now() - t0);
+        setApiState({ ok: true, status: "Online", detail: `Flask on Render · ${h.models?.length ?? 5} models · ${ms} ms` });
+      } catch {
+        setApiState({ ok: false, status: "Sleeping / Offline", detail: "Render Flask API unreachable or cold-starting" });
+      }
+    }
+    probe();
+  }, []);
+
   return (
     <div>
-      <SectionHeader title="System Overview" sub="Live status of all connected services" />
+      <SectionHeader title="System Overview" sub="Live probe status of connected services" />
       <div style={{ display:"grid", gridTemplateColumns:"repeat(2,1fr)", gap:16, marginBottom:20 }}>
         {[
-          { label:"Database",    status:"Connected",  ok:true,  detail:"Supabase PostgreSQL · 5,000 records" },
-          { label:"ML Models",   status:"6 Active",   ok:true,  detail:"RF · XGB · LightGBM · Prophet" },
-          { label:"API Backend", status:"Online",     ok:true,  detail:"FastAPI on Render · 94ms avg latency" },
-          { label:"Last Sync",   status:"14 Jun 22:14", ok:true, detail:"5,000 records in database" },
-          { label:"Vercel",      status:"Deployed",   ok:true,  detail:"Production · master branch" },
-          { label:"GitHub CI",   status:"Passing",    ok:true,  detail:"Last build: 28s" },
+          { label:"Database",    status: dbState.status,  ok: dbState.ok,  detail: dbState.detail },
+          { label:"ML Models",   status: "5 Artifacts",   ok: true,        detail: "XGBoost · LightGBM · RandomForest · Polynomial Forecaster" },
+          { label:"API Backend", status: apiState.status, ok: apiState.ok, detail: apiState.detail },
+          { label:"Frontend",    status: "Deployed",      ok: true,        detail: "Next.js 14 on Vercel · Production" },
         ].map(({ label, status, ok, detail }) => (
           <div key={label} className="glass" style={{ borderRadius:12, padding:16, display:"flex", alignItems:"center", gap:14 }}>
             <div style={{ width:10, height:10, borderRadius:"50%", background: ok ? "#34d399" : "#f87171", flexShrink:0, boxShadow: ok ? "0 0 8px #34d39988" : "0 0 8px #f8717188" }} />
@@ -75,11 +113,11 @@ function OverviewTab() {
         <div style={{ display:"flex", flexDirection:"column" as const, gap:6 }}>
           {[
             ["Framework","Next.js 14 (App Router)"],
-            ["Database","Supabase (PostgreSQL)"],
+            ["Database","Supabase (PostgreSQL + District RLS)"],
             ["Deployment","Vercel (Production)"],
-            ["CI/CD","GitHub Actions"],
-            ["ML Backend","FastAPI + XGBoost + LightGBM + Prophet"],
-            ["Auth","Supabase Auth (Email/Password)"],
+            ["CI/CD","GitHub Actions (Lint + Typecheck + Build)"],
+            ["ML Backend","Flask + Pydantic v2 + XGBoost + LightGBM + RandomForest"],
+            ["Auth","Supabase Auth + Offline Demo Sandbox"],
           ].map(([k,v]) => (
             <div key={k} style={{ display:"flex", gap:12, fontFamily:"monospace", fontSize:12 }}>
               <span style={{ color:"#64748b", minWidth:120 }}>{k}</span>
