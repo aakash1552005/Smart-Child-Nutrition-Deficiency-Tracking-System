@@ -42,7 +42,7 @@ const ChartTooltip = ({ active, payload, label }: any) => {
     <div className="rounded-xl bg-slate-950/95 border border-slate-700/80 px-3.5 py-2.5 text-xs shadow-xl">
       <div className="font-semibold text-white mb-1.5">{label}</div>
       {payload
-        .filter((p: any) => p.name !== "80% CI Band")
+        .filter((p: any) => !String(p.name).startsWith("80% CI Band"))
         .map((p: any) => (
           <div key={p.name} className="flex items-center gap-2 mb-0.5 tabular-nums">
             <span className="w-2 h-2 rounded-full" style={{ background: p.color }} />
@@ -655,19 +655,33 @@ export default function DashboardPage() {
 
         {forecastSeries.length > 0 ? (
           <ResponsiveContainer width="100%" height={230}>
-            <AreaChart data={forecastSeries}>
+            <AreaChart data={forecastSeries} margin={{ left: 0, right: 8 }}>
               <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} />
+              <YAxis
+                yAxisId="left"
+                tick={{ fontSize: 11, fill: "#fca5a5" }}
+                domain={[0, (max: number) => Math.max(80, Math.ceil(max * 1.2))]}
+              />
+              <YAxis
+                yAxisId="right"
+                orientation="right"
+                tick={{ fontSize: 11, fill: "#fcd34d" }}
+                domain={["auto", "auto"]}
+              />
               <Tooltip content={<ChartTooltip />} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
               <Area
+                yAxisId="left"
                 type="monotone"
                 dataKey="high_ci_band"
-                name="80% CI Band"
-                stroke="none"
-                fill="#ef444428"
+                name="80% CI Band (High)"
+                stroke="#f87171"
+                strokeOpacity={0.45}
+                strokeDasharray="3 3"
+                fill="#ef44442a"
               />
               <Line
+                yAxisId="left"
                 type="monotone"
                 dataKey="high_predicted"
                 name="High Risk"
@@ -675,13 +689,14 @@ export default function DashboardPage() {
                 strokeWidth={2.5}
                 dot={{ r: 3.5, fill: "#ef4444" }}
               />
-              <Area
+              <Line
+                yAxisId="right"
                 type="monotone"
                 dataKey="medium_predicted"
                 name="Medium Risk"
                 stroke="#f59e0b"
-                fill="#f59e0b18"
                 strokeWidth={2}
+                dot={{ r: 3, fill: "#f59e0b" }}
               />
             </AreaChart>
           </ResponsiveContainer>

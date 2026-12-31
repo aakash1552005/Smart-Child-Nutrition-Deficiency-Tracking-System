@@ -8,6 +8,9 @@ export const metadata: Metadata = {
   description:
     "Smart Public Nutrition Deficiency Tracking System — WHO LMS anthropometry, calibrated risk prediction, and district intervention command center.",
   manifest: "/manifest.webmanifest",
+  other: {
+    "mobile-web-app-capable": "yes",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
