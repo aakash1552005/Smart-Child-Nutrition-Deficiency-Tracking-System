@@ -31,6 +31,9 @@ export interface RiskPredictPayload {
   waz?: number;
   haz?: number;
   whz?: number;
+  muac_cm?: number | null;
+  hemoglobin_g_dl?: number | null;
+  lab_confirmed?: boolean;
   high_risk_threshold?: number;
   medium_risk_threshold?: number;
 }
@@ -51,6 +54,8 @@ export interface RiskResult {
   top_drivers?: ShapDriver[];
   bmi: number;
   z_scores?: { waz: number; haz: number; whz: number };
+  muac_status?: "SAM" | "MAM" | "Normal" | null;
+  lab_confirmed?: boolean;
   clinical_flags?: string[];
   district_known?: boolean;
 }
@@ -129,6 +134,8 @@ export async function simulateForecast(payload: {
   poshan_boost_pct: number;
   iron_boost_pct: number;
   steps?: number;
+  observed_high_series?: number[];
+  observed_medium_series?: number[];
 }) {
   return fetchWithTimeout("/forecast/simulate", {
     method: "POST",
@@ -145,7 +152,14 @@ export async function checkHealth() {
   return fetchWithTimeout("/health");
 }
 
-const FORECAST_MONTHS = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const CALENDAR_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function forwardMonthLabel(step: number, refDate = new Date()): string {
+  const zeroBasedMonth = refDate.getMonth() + step;
+  const year = refDate.getFullYear() + Math.floor(zeroBasedMonth / 12);
+  const mon = CALENDAR_MONTHS[zeroBasedMonth % 12];
+  return `${mon} ${String(year).slice(-2)}`;
+}
 
 export function computeLocalForecastPreview(
   currentHigh: number,
@@ -156,6 +170,7 @@ export function computeLocalForecastPreview(
 ): ForecastPoint[] {
   const highRate = Math.max(-0.22, -0.055 - 0.0012 * poshanBoostPct - 0.0006 * ironBoostPct);
   const medRate = Math.max(-0.14, -0.025 - 0.0008 * poshanBoostPct - 0.0007 * ironBoostPct);
+  const now = new Date();
 
   return Array.from({ length: steps }, (_, idx) => {
     const step = idx + 1;
@@ -164,7 +179,7 @@ export function computeLocalForecastPreview(
     const hMargin = Math.max(2, Math.round(hPred * 0.06 * Math.sqrt(step)));
     const mMargin = Math.max(8, Math.round(mPred * 0.03 * Math.sqrt(step)));
     return {
-      month: FORECAST_MONTHS[idx % FORECAST_MONTHS.length],
+      month: forwardMonthLabel(step, now),
       step,
       high_predicted: hPred,
       high_lower: Math.max(0, hPred - hMargin),

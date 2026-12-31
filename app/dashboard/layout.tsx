@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   Users,
@@ -18,10 +18,17 @@ import {
   Menu,
   Search,
   MapPin,
+  WifiOff,
+  RefreshCw,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase";
 import { checkHealth } from "@/lib/ml-api";
 import { AGE_COHORTS } from "@/lib/constants";
+import {
+  getOfflineQueueCount,
+  OFFLINE_QUEUE_EVENT,
+} from "@/lib/offline-queue";
+import { syncOfflineCaptures } from "@/lib/supabase-data";
 import {
   DashboardProvider,
   useDashboardContext,
@@ -58,13 +65,17 @@ const NAV_GROUPS = [
 function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { district, setDistrict, ageBand, setAgeBand, districts, setCmdOpen } =
     useDashboardContext();
 
   const [open, setOpen] = useState(false);
-  const [stats, setStats] = useState({ total: 0, high: 0 });
   const [user, setUser] = useState<{ email?: string; name?: string } | null>(null);
   const [dbConnected, setDbConnected] = useState(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>("");
+  const [isOnline, setIsOnline] = useState(true);
+  const [offlineCount, setOfflineCount] = useState(0);
+  const [syncingQueue, setSyncingQueue] = useState(false);
 
   const { data: mlHealth, isFetching: mlChecking } = useQuery({
     queryKey: ["ml-health"],
@@ -76,9 +87,49 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       query.state.data?.status === "ok" ? 120 * 1000 : 12 * 1000,
   });
 
+  const refreshQueueCount = useCallback(async () => {
+    const count = await getOfflineQueueCount();
+    setOfflineCount(count);
+  }, []);
+
+  const handleFlushQueue = useCallback(async () => {
+    if (syncingQueue) return;
+    setSyncingQueue(true);
+    try {
+      const { synced } = await syncOfflineCaptures();
+      await refreshQueueCount();
+      if (synced > 0) {
+        await queryClient.invalidateQueries();
+      }
+    } finally {
+      setSyncingQueue(false);
+    }
+  }, [syncingQueue, refreshQueueCount, queryClient]);
+
+  useEffect(() => {
+    setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
+    refreshQueueCount();
+
+    const onOnline = () => {
+      setIsOnline(true);
+      void handleFlushQueue();
+    };
+    const onOffline = () => setIsOnline(false);
+    const onQueueChange = () => void refreshQueueCount();
+
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener(OFFLINE_QUEUE_EVENT, onQueueChange);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener(OFFLINE_QUEUE_EVENT, onQueueChange);
+    };
+  }, [handleFlushQueue, refreshQueueCount]);
+
   useEffect(() => {
     const supabase = createClient();
-    async function checkAuthAndLoadData() {
+    async function checkAuth() {
       try {
         const {
           data: { user: authUser },
@@ -95,28 +146,19 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             "Portal User",
         });
 
-        const [totalRes, highRes] = await Promise.all([
-          supabase.from("child_records").select("*", { count: "exact", head: true }),
-          supabase
-            .from("child_records")
-            .select("*", { count: "exact", head: true })
-            .ilike("risk_label", "%high%"),
-        ]);
-        if (totalRes.error) {
-          setDbConnected(false);
-          setStats({ total: 0, high: 0 });
-          return;
-        }
-        setDbConnected(true);
-        setStats({
-          total: totalRes.count ?? 0,
-          high: highRes.count ?? 0,
-        });
+        const { error } = await supabase
+          .from("child_records")
+          .select("child_id", { count: "exact", head: true })
+          .limit(1);
+        setDbConnected(!error);
+        setLastSyncedAt(
+          new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })
+        );
       } catch {
         router.push("/auth");
       }
     }
-    checkAuthAndLoadData();
+    checkAuth();
   }, [router]);
 
   async function signOut() {
@@ -125,10 +167,20 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     router.push("/auth");
   }
 
+  const mlReady = mlHealth?.status === "ok";
+  const dotColor = !isOnline || !dbConnected ? "bg-red-400" : mlReady ? "bg-emerald-400" : "bg-amber-400";
+  const statusTooltip = !isOnline
+    ? `Offline mode active${offlineCount ? ` · ${offlineCount} queued` : ""}`
+    : !dbConnected
+      ? "Database connection unavailable"
+      : `${mlReady ? "All clinical services ready" : mlChecking ? "Risk scoring warming up" : "Risk scoring in standby"}${
+          lastSyncedAt ? ` · Last synced ${lastSyncedAt}` : ""
+        }`;
+
   function NavItems() {
     return (
       <>
-        <div className="px-5 py-5 border-b border-slate-800/80 flex items-center gap-3">
+        <div className="px-5 h-16 border-b border-slate-800/80 flex items-center gap-3 shrink-0">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-600 to-teal-400 flex items-center justify-center shrink-0 shadow-lg shadow-teal-500/20">
             <Activity size={18} color="white" />
           </div>
@@ -170,24 +222,24 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
 
-        <div className="px-3 py-3 border-t border-slate-800/80">
-          <div className="rounded-xl bg-teal-500/5 border border-teal-500/15 p-3 mb-2">
-            <div className="text-[10px] text-slate-400 font-semibold uppercase mb-1.5">
-              Statewide Queue
-            </div>
-            <div className="flex justify-between text-xs mb-1">
-              <span className="text-slate-400">Total Records</span>
-              <span className="text-teal-400 font-bold tabular-nums">
-                {stats.total.toLocaleString()}
+        <div className="px-3 py-3 border-t border-slate-800/80 space-y-2">
+          {offlineCount > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleFlushQueue()}
+              disabled={!isOnline || syncingQueue}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-[11px] bg-amber-500/10 border border-amber-500/25 text-amber-200 hover:bg-amber-500/20 disabled:opacity-60"
+            >
+              <span className="flex items-center gap-1.5 font-medium">
+                <RefreshCw size={13} className={syncingQueue ? "animate-spin" : ""} />
+                {syncingQueue ? "Syncing..." : `${offlineCount} Offline Queued`}
               </span>
-            </div>
-            <div className="flex justify-between text-xs">
-              <span className="text-slate-400">High Risk</span>
-              <span className="text-red-400 font-bold tabular-nums">{stats.high}</span>
-            </div>
-          </div>
+              {isOnline && <span className="underline">Sync</span>}
+            </button>
+          )}
 
           <button
+            type="button"
             onClick={signOut}
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-slate-400 hover:text-red-300 hover:bg-red-500/10 transition-colors"
           >
@@ -215,6 +267,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           />
           <aside className="relative z-10 w-64 bg-slate-950 border-r border-slate-800 flex flex-col h-screen">
             <button
+              type="button"
               onClick={() => setOpen(false)}
               className="absolute top-4 right-4 text-slate-400 hover:text-white"
               aria-label="Close navigation menu"
@@ -228,24 +281,26 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-        <header className="px-4 md:px-6 py-3 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3 bg-slate-950/80 backdrop-blur-md shrink-0">
-          {/* Left: Mobile Trigger + Global Context Filters */}
-          <div className="flex flex-wrap items-center gap-2.5">
+        {/* Clean Single-Row 64px Header */}
+        <header className="h-16 px-4 lg:px-6 border-b border-slate-800/80 flex items-center justify-between gap-2 bg-slate-950/85 backdrop-blur-md shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
             <button
+              type="button"
               onClick={() => setOpen(true)}
               aria-label="Open navigation menu"
-              className="mobile-menu-btn p-2 rounded-lg text-slate-300 hover:bg-slate-800 border border-slate-800"
+              className="mobile-menu-btn p-2 rounded-lg text-slate-300 hover:bg-slate-800 border border-slate-800 shrink-0"
             >
               <Menu size={18} />
             </button>
 
-            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800">
-              <MapPin className="w-3.5 h-3.5 text-teal-400" />
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 shrink-0">
+              <MapPin className="w-3.5 h-3.5 text-teal-400 shrink-0" />
               <select
+                id="global-district-filter"
                 value={district}
                 onChange={(e) => setDistrict(e.target.value)}
-                aria-label="Filter by District"
-                className="bg-transparent text-xs font-medium text-slate-200 focus:outline-none cursor-pointer"
+                aria-label="Filter portal by District"
+                className="bg-transparent text-xs font-medium text-slate-200 focus:outline-none cursor-pointer max-w-[140px] sm:max-w-[170px] truncate"
               >
                 <option value="All" className="bg-slate-900">
                   All Districts (Statewide)
@@ -258,13 +313,17 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               </select>
             </div>
 
-            <div className="hidden sm:flex items-center rounded-lg bg-slate-900 border border-slate-800 p-0.5">
+            <div
+              className="hidden md:flex items-center rounded-lg bg-slate-900 border border-slate-800 p-0.5 shrink-0"
+              role="group"
+              aria-label="Age group filter"
+            >
               {AGE_COHORTS.map((band) => (
                 <button
                   key={band}
                   type="button"
                   onClick={() => setAgeBand(band)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors ${
                     ageBand === band
                       ? "bg-teal-500/20 text-teal-300"
                       : "text-slate-400 hover:text-slate-200"
@@ -278,62 +337,57 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-400"
+              aria-label="Open Child ID or navigation quick search"
+              className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-400 shrink-0"
             >
               <Search className="w-3.5 h-3.5 text-teal-400" />
-              <span className="hidden md:inline">Search Child ID / Jump</span>
-              <kbd className="hidden md:inline px-1.5 py-0.5 text-[10px] rounded bg-slate-800 text-slate-400 font-mono">
+              <span className="hidden lg:inline whitespace-nowrap">Search Child / Jump</span>
+              <kbd className="hidden xl:inline px-1.5 py-0.5 text-[10px] rounded bg-slate-800 text-slate-400 font-mono">
                 Ctrl+K
               </kbd>
             </button>
           </div>
 
-          {/* Right: Telemetry Pills & User Badge */}
-          <div className="flex items-center gap-3">
-            <div className="hidden lg:flex items-center gap-2">
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border ${
-                  dbConnected
-                    ? "bg-teal-500/10 border-teal-500/25 text-teal-300"
-                    : "bg-red-500/10 border-red-500/25 text-red-300"
-                }`}
+          {/* Compact Single-Row Status Dot + Profile */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            {(!isOnline || offlineCount > 0) && (
+              <button
+                type="button"
+                onClick={() => isOnline && void handleFlushQueue()}
+                title={
+                  isOnline
+                    ? `Sync ${offlineCount} offline field records now`
+                    : "Offline field capture mode active"
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border bg-amber-500/10 border-amber-500/30 text-amber-200 whitespace-nowrap"
               >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    dbConnected ? "bg-teal-400 live-dot" : "bg-red-400"
-                  }`}
-                />
-                {dbConnected ? "DB LIVE" : "DB OFFLINE"}
-              </span>
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border ${
-                  mlHealth?.status === "ok"
-                    ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-300"
-                    : "bg-amber-500/10 border-amber-500/25 text-amber-300"
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    mlHealth?.status === "ok" ? "bg-emerald-400" : "bg-amber-400"
-                  }`}
-                />
-                {mlHealth?.status === "ok"
-                  ? "ML READY"
-                  : mlChecking
-                    ? "ML WAKING"
-                    : "ML SLEEPING"}
+                <WifiOff className="w-3 h-3" />
+                <span>
+                  {!isOnline ? "Offline" : `${offlineCount} Pending`}
+                </span>
+              </button>
+            )}
+
+            <div
+              title={statusTooltip}
+              aria-label={statusTooltip}
+              className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-slate-900/80 border border-slate-800 text-[11px] text-slate-400 cursor-help shrink-0"
+            >
+              <span className={`w-2 h-2 rounded-full ${dotColor}`} />
+              <span className="hidden xl:inline whitespace-nowrap">
+                {lastSyncedAt ? `Synced ${lastSyncedAt}` : "Status"}
               </span>
             </div>
 
-            <div className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-teal-600 to-teal-400 flex items-center justify-center text-white font-bold text-xs">
+            <div className="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-slate-900/90 border border-slate-800 shrink-0">
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-teal-600 to-teal-400 flex items-center justify-center text-white font-bold text-xs shrink-0">
                 {user?.name ? user.name[0].toUpperCase() : "A"}
               </div>
-              <div className="hidden sm:block">
-                <div className="text-xs font-semibold text-white leading-tight">
+              <div className="hidden sm:block leading-tight max-w-[145px]">
+                <div className="text-xs font-semibold text-white truncate">
                   {user?.name || "Portal User"}
                 </div>
-                <div className="text-[10px] text-slate-400 leading-tight">
+                <div className="text-[10px] text-slate-400 truncate">
                   {user?.email || "Administrator"}
                 </div>
               </div>
@@ -347,8 +401,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           <span>
             Karnataka Child Nutrition Intelligence &amp; Tracking Portal · WCD Dept.
           </span>
-          <span className="hidden sm:inline font-mono">
-            FastAPI WHO-LMS v2.0 · RLS Protected
+          <span className="hidden sm:inline">
+            Integrated Child Development Services (ICDS) · Clinical Surveillance
           </span>
         </footer>
       </div>
@@ -359,11 +413,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function DashboardLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
     <DashboardProvider>
       <DashboardShell>{children}</DashboardShell>

@@ -12,6 +12,9 @@ export interface ChildRecordRow {
   district: string;
   height_cm: number;
   weight_kg: number;
+  muac_cm?: number | null;
+  hemoglobin_g_dl?: number | null;
+  lab_confirmed?: boolean;
   bmi: number;
   haz: number;
   waz: number;

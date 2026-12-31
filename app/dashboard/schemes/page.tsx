@@ -247,6 +247,8 @@ export default function SchemesPage() {
                     <div className="relative flex-1 min-w-[180px]">
                       <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
+                        id="scheme-queue-search"
+                        aria-label="Filter scheme outreach queue by Child ID"
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder="Filter Child ID..."
@@ -254,6 +256,8 @@ export default function SchemesPage() {
                       />
                     </div>
                     <select
+                      id="scheme-queue-district"
+                      aria-label="Filter scheme outreach queue by district"
                       value={localDist}
                       onChange={(e) => setLocalDist(e.target.value)}
                       className="input-field rounded-lg px-3 py-1.5 text-xs"
@@ -267,6 +271,8 @@ export default function SchemesPage() {
                       ))}
                     </select>
                     <select
+                      id="scheme-queue-risk"
+                      aria-label="Filter scheme outreach queue by risk level"
                       value={riskFilter}
                       onChange={(e) => setRiskFilter(e.target.value)}
                       className="input-field rounded-lg px-3 py-1.5 text-xs"

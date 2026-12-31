@@ -67,6 +67,8 @@ export function CommandPalette() {
         <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-800">
           <Search className="w-4 h-4 text-teal-400 shrink-0" />
           <input
+            id="command-palette-search"
+            aria-label="Search Child ID, District, or Page"
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -75,6 +77,7 @@ export function CommandPalette() {
           />
           <button
             type="button"
+            aria-label="Close quick search"
             onClick={() => setCmdOpen(false)}
             className="p-1 text-slate-400 hover:text-white"
           >

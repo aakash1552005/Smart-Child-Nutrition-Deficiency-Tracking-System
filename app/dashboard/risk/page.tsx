@@ -58,6 +58,8 @@ export default function RiskPage() {
   const [age, setAge] = useState("24");
   const [weight, setWeight] = useState("9.2");
   const [height, setHeight] = useState("78.5");
+  const [muac, setMuac] = useState("");
+  const [hb, setHb] = useState("");
   const [gender, setGender] = useState("Female");
   const [district, setDistrict] = useState(
     globalDist !== "All" ? globalDist : "Kalaburagi"
@@ -84,11 +86,16 @@ export default function RiskPage() {
   function fallbackPredict() {
     const wt = parseFloat(weight) || 9.2;
     const ht = parseFloat(height) || 78.5;
+    const muacVal = muac.trim() ? parseFloat(muac) : null;
+    const hbVal = hb.trim() ? parseFloat(hb) : null;
     const bmi = wt / (ht / 100) ** 2;
     let s = 0;
     if (bmi < 13.5) s += 6;
     else if (bmi < 15.0) s += 4;
     else if (bmi < 16.5) s += 2;
+    if (muacVal !== null && muacVal < 11.5) s += 7;
+    else if (muacVal !== null && muacVal < 12.5) s += 4;
+    if (hbVal !== null && hbVal < 11.0) s += 2;
     if (income === "Below Poverty") s += 3;
     else if (income === "Low") s += 1;
     if (motherEdu === "No Education") s += 2;
@@ -96,6 +103,8 @@ export default function RiskPage() {
     if (wasting) s += 3;
     if (stunting) s += 3;
     const level = s >= 7 ? "High" : s >= 3 ? "Medium" : "Low";
+    const muacStatus =
+      muacVal === null ? null : muacVal < 11.5 ? "SAM" : muacVal < 12.5 ? "MAM" : "Normal";
     return {
       risk: {
         risk_level: level,
@@ -107,6 +116,7 @@ export default function RiskPage() {
         },
       },
       bmi: +bmi.toFixed(1),
+      muac_status: muacStatus,
       deficiencies: null,
       clinical_flags: [],
       recommendations: RECS[level],
@@ -119,6 +129,8 @@ export default function RiskPage() {
     const wtNum = parseFloat(weight);
     const htNum = parseFloat(height);
     const hhNum = parseInt(householdSize, 10) || 4;
+    const muacNum = muac.trim() ? parseFloat(muac) : null;
+    const hbNum = hb.trim() ? parseFloat(hb) : null;
 
     if (Number.isNaN(ageNum) || ageNum < 0 || ageNum > 60) {
       setFormError("Age must be between 0 and 60 months.");
@@ -130,6 +142,14 @@ export default function RiskPage() {
     }
     if (Number.isNaN(htNum) || htNum < 40 || htNum > 150) {
       setFormError("Height must be between 40 and 150 cm.");
+      return;
+    }
+    if (muacNum !== null && (Number.isNaN(muacNum) || muacNum < 6 || muacNum > 26)) {
+      setFormError("MUAC must be between 6.0 and 26.0 cm.");
+      return;
+    }
+    if (hbNum !== null && (Number.isNaN(hbNum) || hbNum < 2 || hbNum > 20)) {
+      setFormError("Hemoglobin must be between 2.0 and 20.0 g/dL.");
       return;
     }
 
@@ -146,6 +166,9 @@ export default function RiskPage() {
         vaccination_status: vaccStatus,
         weight_kg: wtNum,
         height_cm: htNum,
+        muac_cm: muacNum,
+        hemoglobin_g_dl: hbNum,
+        lab_confirmed: hbNum !== null,
         vitamin_a: vitA ? 1 : 0,
         iron: iron ? 1 : 0,
         protein_deficiency: protein ? 1 : 0,
@@ -264,6 +287,38 @@ export default function RiskPage() {
                 step="0.1"
                 value={height}
                 onChange={(e) => setHeight(e.target.value)}
+                className="input-field w-full rounded-lg px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label htmlFor="risk-muac" className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+                MUAC (cm · Optional)
+              </label>
+              <input
+                id="risk-muac"
+                type="number"
+                step="0.1"
+                min={6}
+                max={26}
+                placeholder="e.g. 12.2 (SAM <11.5)"
+                value={muac}
+                onChange={(e) => setMuac(e.target.value)}
+                className="input-field w-full rounded-lg px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label htmlFor="risk-hb" className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+                Hemoglobin (g/dL · Lab)
+              </label>
+              <input
+                id="risk-hb"
+                type="number"
+                step="0.1"
+                min={2}
+                max={20}
+                placeholder="e.g. 10.5 (<11 anaemia)"
+                value={hb}
+                onChange={(e) => setHb(e.target.value)}
                 className="input-field w-full rounded-lg px-3 py-2 text-xs"
               />
             </div>
@@ -436,6 +491,11 @@ export default function RiskPage() {
                     </div>
                     <div className="text-xs text-slate-400 tabular-nums">
                       Confidence: {riskObj.confidence}% · BMI: {fullResult.bmi}
+                      {fullResult.muac_status && (
+                        <span className="ml-2 inline-block px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-200">
+                          MUAC: {fullResult.muac_status}
+                        </span>
+                      )}
                       {riskObj.threshold_policy === "system_settings_override" && (
                         <span className="ml-2 inline-block px-2 py-0.5 rounded bg-teal-500/15 border border-teal-500/30 text-[10px] text-teal-300">
                           Settings Override ({sysSettings?.high_risk_threshold ?? 0.7}/

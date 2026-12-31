@@ -10,13 +10,27 @@ import {
   Loader2,
   PlusCircle,
   ClipboardList,
+  Activity,
 } from "lucide-react";
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  ReferenceLine,
+} from "recharts";
 import { useDashboardContext } from "@/components/dashboard/DashboardContext";
 import { DEFICIENCIES, WELFARE_SCHEMES, isTruthyFlag } from "@/lib/constants";
 import { predictFull } from "@/lib/ml-api";
+import { enqueueOfflineCapture } from "@/lib/offline-queue";
 import {
   enrollChildInScheme,
   fetchChildInterventions,
+  fetchChildVisits,
+  fetchSystemSettings,
+  recordGrowthVisit,
   recordIntervention,
 } from "@/lib/supabase-data";
 
@@ -66,6 +80,26 @@ export function Child360Drawer() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [toast, setToast] = useState("");
 
+  // Follow-up growth visit form state
+  const [vAge, setVAge] = useState("24");
+  const [vWeight, setVWeight] = useState("10.0");
+  const [vHeight, setVHeight] = useState("82.0");
+  const [vMuac, setVMuac] = useState("");
+  const [vHb, setVHb] = useState("");
+  const [vNotes, setVNotes] = useState("");
+
+  const { data: settingsRes } = useQuery({
+    queryKey: ["system-settings"],
+    queryFn: fetchSystemSettings,
+    retry: 0,
+  });
+
+  const { data: visits = [], refetch: refetchVisits } = useQuery({
+    queryKey: ["child-visits", selectedChild?.child_id],
+    queryFn: () => fetchChildVisits(selectedChild!.child_id),
+    enabled: Boolean(selectedChild?.child_id),
+  });
+
   const { data: interventions = [], refetch: refetchInterventions } = useQuery({
     queryKey: ["child-interventions", selectedChild?.child_id],
     queryFn: () => fetchChildInterventions(selectedChild!.child_id),
@@ -78,6 +112,13 @@ export function Child360Drawer() {
     setToast("");
     if (!selectedChild) return;
 
+    setVAge(String(selectedChild.age_months ?? 24));
+    setVWeight(String(selectedChild.weight_kg ?? 10));
+    setVHeight(String(selectedChild.height_cm ?? 82));
+    setVMuac(selectedChild.muac_cm ? String(selectedChild.muac_cm) : "");
+    setVHb(selectedChild.hemoglobin_g_dl ? String(selectedChild.hemoglobin_g_dl) : "");
+    setVNotes("");
+
     const clampZ = (z: unknown) =>
       typeof z === "number" && Number.isFinite(z)
         ? Math.max(-8, Math.min(8, z))
@@ -89,6 +130,10 @@ export function Child360Drawer() {
       age_months: Number(selectedChild.age_months || 24),
       weight_kg: Math.max(1.5, Math.min(40, Number(selectedChild.weight_kg || 10))),
       height_cm: Math.max(40, Math.min(150, Number(selectedChild.height_cm || 82))),
+      muac_cm: selectedChild.muac_cm ? Number(selectedChild.muac_cm) : undefined,
+      hemoglobin_g_dl: selectedChild.hemoglobin_g_dl
+        ? Number(selectedChild.hemoglobin_g_dl)
+        : undefined,
       gender: selectedChild.gender || "Female",
       district: selectedChild.district || "Kalaburagi",
       vaccination_status: selectedChild.vaccination_status || "None",
@@ -162,7 +207,85 @@ export function Child360Drawer() {
       setToast("Field intervention logged.");
       await refetchInterventions();
     } catch (err: any) {
-      setToast(err?.message || "Apply the 20261231 SQL migration to persist interventions.");
+      setToast(err?.message || "Apply SQL migrations to persist interventions.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleLogVisit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedChild) return;
+    const ageNum = parseInt(vAge, 10);
+    const wtNum = parseFloat(vWeight);
+    const htNum = parseFloat(vHeight);
+    const muacNum = vMuac.trim() ? parseFloat(vMuac) : null;
+    const hbNum = vHb.trim() ? parseFloat(vHb) : null;
+
+    if (Number.isNaN(ageNum) || ageNum < 0 || ageNum > 60) {
+      setToast("Age must be 0–60 months.");
+      return;
+    }
+    if (Number.isNaN(wtNum) || wtNum < 1.5 || wtNum > 40) {
+      setToast("Weight must be 1.5–40 kg.");
+      return;
+    }
+    if (Number.isNaN(htNum) || htNum < 40 || htNum > 150) {
+      setToast("Height must be 40–150 cm.");
+      return;
+    }
+
+    const visitPayload = {
+      child_id: selectedChild.child_id,
+      district: selectedChild.district,
+      gender: selectedChild.gender || "Female",
+      age_months: ageNum,
+      weight_kg: wtNum,
+      height_cm: htNum,
+      muac_cm: muacNum,
+      hemoglobin_g_dl: hbNum,
+      notes: vNotes.trim(),
+      high_risk_threshold: settingsRes?.data?.high_risk_threshold
+        ? Number(settingsRes.data.high_risk_threshold)
+        : undefined,
+      medium_risk_threshold: settingsRes?.data?.medium_risk_threshold
+        ? Number(settingsRes.data.medium_risk_threshold)
+        : undefined,
+      alert_email: settingsRes?.data?.alert_email,
+    };
+
+    setBusyKey("visit");
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      await enqueueOfflineCapture({ kind: "growth_visit", payload: visitPayload });
+      setToast("Device offline — visit queued in IndexedDB & will auto-sync.");
+      setBusyKey(null);
+      return;
+    }
+
+    try {
+      const res = await recordGrowthVisit(visitPayload);
+      setVNotes("");
+      openChildDrawer({
+        ...selectedChild,
+        age_months: ageNum,
+        weight_kg: wtNum,
+        height_cm: htNum,
+        muac_cm: muacNum,
+        hemoglobin_g_dl: hbNum,
+        haz: res.haz,
+        waz: res.waz,
+        whz: res.whz,
+        risk_label: res.risk_label,
+      });
+      setToast(`Visit logged & reassessed as ${res.risk_label}.`);
+      await Promise.all([
+        refetchVisits(),
+        queryClient.invalidateQueries({ queryKey: ["overview"] }),
+        queryClient.invalidateQueries({ queryKey: ["records"] }),
+      ]);
+    } catch {
+      await enqueueOfflineCapture({ kind: "growth_visit", payload: visitPayload });
+      setToast("Network/migration unavailable — follow-up queued locally in IndexedDB.");
     } finally {
       setBusyKey(null);
     }
@@ -181,6 +304,29 @@ export function Child360Drawer() {
     whz: Number(selectedChild.whz ?? 0),
   };
 
+  const muacVal = selectedChild.muac_cm ? Number(selectedChild.muac_cm) : null;
+  const hbVal = selectedChild.hemoglobin_g_dl ? Number(selectedChild.hemoglobin_g_dl) : null;
+
+  const longitudinalPoints =
+    visits.length > 0
+      ? visits.map((v) => ({
+          label: new Date(v.visit_date).toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "short",
+          }),
+          waz: Number(v.waz ?? 0),
+          haz: Number(v.haz ?? 0),
+          whz: Number(v.whz ?? 0),
+        }))
+      : [
+          {
+            label: "Baseline",
+            waz: Number(zScores.waz ?? 0),
+            haz: Number(zScores.haz ?? 0),
+            whz: Number(zScores.whz ?? 0),
+          },
+        ];
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-sm animate-fade-in">
       <div className="fixed inset-0" onClick={closeChildDrawer} />
@@ -188,13 +334,37 @@ export function Child360Drawer() {
         {/* Drawer Header */}
         <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
           <div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-lg font-bold text-white tabular-nums">
                 {selectedChild.child_id}
               </span>
               <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${riskColor}`}>
                 {riskLabel}
               </span>
+              {muacVal !== null && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${
+                    muacVal < 11.5
+                      ? "border-red-500/40 bg-red-500/15 text-red-300"
+                      : muacVal < 12.5
+                        ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                        : "border-teal-500/40 bg-teal-500/15 text-teal-300"
+                  }`}
+                >
+                  MUAC {muacVal.toFixed(1)} cm
+                </span>
+              )}
+              {hbVal !== null && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${
+                    hbVal < 11.0
+                      ? "border-red-500/40 bg-red-500/15 text-red-300"
+                      : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                  }`}
+                >
+                  Hb {hbVal.toFixed(1)} g/dL
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-400 mt-1">
               {selectedChild.age_months} months · {selectedChild.gender} · {selectedChild.district}
@@ -250,6 +420,135 @@ export function Child360Drawer() {
           </div>
         </section>
 
+        {/* Longitudinal Growth Trajectory & Follow-Up Capture */}
+        <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 text-teal-400" />
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                Longitudinal Growth Trajectory ({visits.length || 1} visit{visits.length > 1 ? "s" : ""})
+              </h3>
+            </div>
+          </div>
+
+          <ResponsiveContainer width="100%" height={150}>
+            <LineChart data={longitudinalPoints}>
+              <XAxis dataKey="label" tick={{ fontSize: 10 }} />
+              <YAxis domain={[-4, 2]} tick={{ fontSize: 10 }} />
+              <Tooltip
+                contentStyle={{
+                  background: "#0b1220",
+                  border: "1px solid #334155",
+                  borderRadius: 10,
+                  fontSize: 11,
+                }}
+              />
+              <ReferenceLine y={-2} stroke="#f59e0b" strokeDasharray="3 3" />
+              <ReferenceLine y={-3} stroke="#ef4444" strokeDasharray="3 3" />
+              <Line type="monotone" dataKey="haz" name="HAZ" stroke="#60a5fa" strokeWidth={2} dot={{ r: 3 }} />
+              <Line type="monotone" dataKey="waz" name="WAZ" stroke="#14b8a6" strokeWidth={2} dot={{ r: 3 }} />
+              <Line type="monotone" dataKey="whz" name="WHZ" stroke="#f97316" strokeWidth={2} dot={{ r: 3 }} />
+            </LineChart>
+          </ResponsiveContainer>
+
+          <form onSubmit={handleLogVisit} className="space-y-2.5 pt-2 border-t border-slate-800/80">
+            <div className="text-[11px] font-semibold text-slate-300">
+              Log Follow-Up Visit (Offline-Capable)
+            </div>
+            <div className="grid grid-cols-5 gap-2">
+              <div>
+                <label htmlFor="visit-age" className="block text-[10px] text-slate-400 mb-0.5">
+                  Age (m)
+                </label>
+                <input
+                  id="visit-age"
+                  type="number"
+                  min={0}
+                  max={60}
+                  value={vAge}
+                  onChange={(e) => setVAge(e.target.value)}
+                  className="input-field w-full rounded px-2 py-1 text-xs"
+                />
+              </div>
+              <div>
+                <label htmlFor="visit-wt" className="block text-[10px] text-slate-400 mb-0.5">
+                  Wt (kg)
+                </label>
+                <input
+                  id="visit-wt"
+                  type="number"
+                  step="0.1"
+                  value={vWeight}
+                  onChange={(e) => setVWeight(e.target.value)}
+                  className="input-field w-full rounded px-2 py-1 text-xs"
+                />
+              </div>
+              <div>
+                <label htmlFor="visit-ht" className="block text-[10px] text-slate-400 mb-0.5">
+                  Ht (cm)
+                </label>
+                <input
+                  id="visit-ht"
+                  type="number"
+                  step="0.1"
+                  value={vHeight}
+                  onChange={(e) => setVHeight(e.target.value)}
+                  className="input-field w-full rounded px-2 py-1 text-xs"
+                />
+              </div>
+              <div>
+                <label htmlFor="visit-muac" className="block text-[10px] text-slate-400 mb-0.5">
+                  MUAC
+                </label>
+                <input
+                  id="visit-muac"
+                  type="number"
+                  step="0.1"
+                  min={6}
+                  max={26}
+                  placeholder="cm"
+                  value={vMuac}
+                  onChange={(e) => setVMuac(e.target.value)}
+                  className="input-field w-full rounded px-2 py-1 text-xs"
+                />
+              </div>
+              <div>
+                <label htmlFor="visit-hb" className="block text-[10px] text-slate-400 mb-0.5">
+                  Hb g/dL
+                </label>
+                <input
+                  id="visit-hb"
+                  type="number"
+                  step="0.1"
+                  min={2}
+                  max={20}
+                  placeholder="opt"
+                  value={vHb}
+                  onChange={(e) => setVHb(e.target.value)}
+                  className="input-field w-full rounded px-2 py-1 text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <input
+                id="visit-notes"
+                aria-label="Follow-up visit clinical notes"
+                value={vNotes}
+                onChange={(e) => setVNotes(e.target.value)}
+                placeholder="Visit notes (e.g. RUTF week 2)..."
+                className="input-field flex-1 rounded-lg px-2.5 py-1.5 text-xs"
+              />
+              <button
+                type="submit"
+                disabled={busyKey === "visit"}
+                className="btn-primary px-3.5 py-1.5 rounded-lg text-xs disabled:opacity-50"
+              >
+                {busyKey === "visit" ? "Saving..." : "Record Visit"}
+              </button>
+            </div>
+          </form>
+        </section>
+
         {/* Observed Deficiencies */}
         <section className="space-y-2">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -281,7 +580,7 @@ export function Child360Drawer() {
             <div className="flex items-center gap-2">
               <Brain className="w-4 h-4 text-teal-400" />
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                ML Risk & TreeSHAP Explainability
+                ML Risk &amp; TreeSHAP Explainability
               </h3>
             </div>
             {mlLoading && <Loader2 className="w-4 h-4 text-teal-400 animate-spin" />}
@@ -377,13 +676,15 @@ export function Child360Drawer() {
           <form onSubmit={handleLogIntervention} className="space-y-2.5">
             <div className="flex gap-2">
               <select
+                id="drawer-action-type"
+                aria-label="Intervention action type"
                 value={actionType}
                 onChange={(e) => setActionType(e.target.value)}
                 className="input-field rounded-lg px-3 py-2 text-xs flex-1"
               >
                 <option>NRC Referral</option>
                 <option>Anganwadi Home Visit</option>
-                <option>IFA & Vitamin A Kit Issued</option>
+                <option>IFA &amp; Vitamin A Kit Issued</option>
                 <option>Dietary Counselling</option>
               </select>
               <button
@@ -395,6 +696,8 @@ export function Child360Drawer() {
               </button>
             </div>
             <input
+              id="drawer-intervention-note"
+              aria-label="Supervisor or AWW clinical note"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Optional supervisor / AWW clinical note..."

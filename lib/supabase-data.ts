@@ -5,6 +5,13 @@ import {
   isTruthyFlag,
   matchesAgeBand,
 } from "@/lib/constants";
+import { predictFull } from "@/lib/ml-api";
+import {
+  listOfflineCaptures,
+  removeOfflineCapture,
+  type OfflineChildPayload,
+  type OfflineVisitPayload,
+} from "@/lib/offline-queue";
 
 export interface OverviewSummary {
   total: number;
@@ -24,6 +31,30 @@ export interface OverviewSummary {
   poshan_count: number;
   icds_count: number;
   mdm_count: number;
+  high_risk_intervened?: number;
+  pending_referrals?: number;
+  muac_sam_count?: number;
+  lab_confirmed_count?: number;
+  mom_high_delta?: number | null;
+}
+
+export interface GrowthVisitRecord {
+  id: string;
+  child_id: string;
+  district: string;
+  visit_date: string;
+  age_months: number;
+  weight_kg: number;
+  height_cm: number;
+  muac_cm: number | null;
+  hemoglobin_g_dl: number | null;
+  haz: number | null;
+  waz: number | null;
+  whz: number | null;
+  risk_label: string;
+  notes: string;
+  recorded_by: string | null;
+  created_at: string;
 }
 
 export interface DistrictStat {
@@ -179,8 +210,12 @@ export async function fetchOverviewMetrics(
       else if (isMed(r.risk_label)) dmap[d].medium++;
       else dmap[d].low++;
     }
-    if (isHigh(r.risk_label)) summary.high++;
-    else if (isMed(r.risk_label)) summary.medium++;
+    if (isHigh(r.risk_label)) {
+      summary.high++;
+      if (isTruthyFlag(r.poshan_abhiyaan)) {
+        summary.high_risk_intervened = (summary.high_risk_intervened ?? 0) + 1;
+      }
+    } else if (isMed(r.risk_label)) summary.medium++;
     else if (isLow(r.risk_label)) summary.low++;
 
     if (r.vaccination_status === "Complete") summary.vaccinated++;
@@ -197,7 +232,9 @@ export async function fetchOverviewMetrics(
     if (isTruthyFlag(r.mid_day_meal)) summary.mdm_count++;
   }
 
-  const districts = Object.values(dmap).sort((a, b) => b.high - a.high || b.medium - a.medium);
+  const districts = Object.values(dmap).sort(
+    (a, b) => (b.total ? b.high / b.total : 0) - (a.total ? a.high / a.total : 0) || b.high - a.high
+  );
   summary.districts_covered = districts.length;
   return { summary, districts, source: "fallback_query" };
 }
@@ -347,6 +384,8 @@ export async function fetchChildRecords(filters?: {
   limit?: number;
   offset?: number;
   scheme_unenrolled?: string;
+  deficiency?: string;
+  vaccination_incomplete?: boolean;
 }) {
   const supabase = createClient();
   let query = supabase.from("child_records").select("*", { count: "exact" });
@@ -372,6 +411,12 @@ export async function fetchChildRecords(filters?: {
   }
   if (filters?.scheme_unenrolled) {
     query = query.eq(filters.scheme_unenrolled, 0);
+  }
+  if (filters?.deficiency && DEFICIENCIES.some((d) => d.key === filters.deficiency)) {
+    query = query.eq(filters.deficiency, 1);
+  }
+  if (filters?.vaccination_incomplete) {
+    query = query.neq("vaccination_status", "Complete");
   }
 
   query = query
@@ -617,4 +662,322 @@ export async function triggerHighRiskAlert(payload: {
     target_email: data?.target_email,
     delivery: data?.delivery,
   };
+}
+
+export async function fetchChildVisits(childId: string): Promise<GrowthVisitRecord[]> {
+  try {
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from("growth_visits")
+      .select("*")
+      .eq("child_id", childId)
+      .order("visit_date", { ascending: true })
+      .order("created_at", { ascending: true })
+      .limit(50);
+    if (error) return [];
+    return (data as GrowthVisitRecord[]) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchMonthlyRiskSeries(
+  district = "All"
+): Promise<{ month: string; high_count: number; medium_count: number; low_count: number }[]> {
+  try {
+    const supabase = createClient();
+    const { data, error } = await supabase.rpc("get_monthly_risk_series", {
+      p_district: district === "All" ? null : district,
+    });
+    if (error || !Array.isArray(data)) return [];
+    return data;
+  } catch {
+    return [];
+  }
+}
+
+export async function registerChildRecord(payload: OfflineChildPayload): Promise<{
+  child_id: string;
+  risk_label: string;
+  alertNote: string;
+}> {
+  const supabase = createClient();
+  const wt = payload.weight_kg;
+  const ht = payload.height_cm;
+  let bmi = +(wt / (ht / 100) ** 2).toFixed(1);
+  let waz = 0;
+  let haz = 0;
+  let whz = 0;
+  let riskLabel =
+    payload.wasting === 1 ||
+    payload.stunting === 1 ||
+    (payload.muac_cm !== null && payload.muac_cm !== undefined && payload.muac_cm < 11.5)
+      ? "High Risk"
+      : payload.underweight === 1 ||
+          payload.vitamin_a_deficiency === 1 ||
+          payload.iron_deficiency === 1 ||
+          (payload.muac_cm !== null && payload.muac_cm !== undefined && payload.muac_cm < 12.5)
+        ? "Medium Risk"
+        : "Low Risk";
+
+  try {
+    const ml = await predictFull({
+      age_months: payload.age_months,
+      gender: payload.gender,
+      district: payload.district,
+      weight_kg: wt,
+      height_cm: ht,
+      muac_cm: payload.muac_cm ?? undefined,
+      hemoglobin_g_dl: payload.hemoglobin_g_dl ?? undefined,
+      lab_confirmed: payload.lab_confirmed,
+      family_income: payload.family_income,
+      mother_education: payload.mother_education,
+      household_size: payload.household_size,
+      vaccination_status: payload.vaccination_status,
+      poshan_abhiyaan: payload.poshan_abhiyaan,
+      vitamin_a: payload.vitamin_a_deficiency,
+      iron: payload.iron_deficiency,
+      protein_deficiency: payload.protein_deficiency,
+      zinc_deficiency: payload.zinc_deficiency,
+      underweight: payload.underweight,
+      wasting: payload.wasting,
+      stunting: payload.stunting,
+      high_risk_threshold: payload.high_risk_threshold,
+      medium_risk_threshold: payload.medium_risk_threshold,
+    });
+    bmi = ml.bmi ?? bmi;
+    waz = ml.z_scores?.waz ?? 0;
+    haz = ml.z_scores?.haz ?? 0;
+    whz = ml.z_scores?.whz ?? 0;
+    riskLabel = `${ml.risk.risk_level} Risk`;
+  } catch {
+    // Graceful heuristic fallback if ML API is sleeping
+  }
+
+  const child_id = payload.child_id || `KA${Math.floor(10000 + Math.random() * 89999)}`;
+  const row: Record<string, unknown> = {
+    child_id,
+    age_months: payload.age_months,
+    gender: payload.gender,
+    district: payload.district,
+    weight_kg: wt,
+    height_cm: ht,
+    bmi,
+    waz,
+    haz,
+    whz,
+    risk_label: riskLabel,
+    vaccination_status: payload.vaccination_status,
+    breastfeeding: payload.breastfeeding,
+    poshan_abhiyaan: payload.poshan_abhiyaan,
+    icds_enrolled: 0,
+    mid_day_meal: 0,
+    vitamin_a_deficiency: payload.vitamin_a_deficiency,
+    iron_deficiency:
+      payload.iron_deficiency ||
+      (payload.hemoglobin_g_dl !== null &&
+        payload.hemoglobin_g_dl !== undefined &&
+        payload.hemoglobin_g_dl < 11.0)
+        ? 1
+        : 0,
+    protein_deficiency: payload.protein_deficiency,
+    zinc_deficiency: payload.zinc_deficiency,
+    underweight: payload.underweight || (waz < -2 ? 1 : 0),
+    wasting:
+      payload.wasting ||
+      (whz < -2 || (payload.muac_cm !== null && payload.muac_cm !== undefined && payload.muac_cm < 12.5)
+        ? 1
+        : 0),
+    stunting: payload.stunting || (haz < -2 ? 1 : 0),
+    family_income: payload.family_income,
+    mother_education: payload.mother_education,
+    household_size: payload.household_size,
+  };
+
+  if (payload.muac_cm !== undefined && payload.muac_cm !== null) {
+    row.muac_cm = payload.muac_cm;
+  }
+  if (payload.hemoglobin_g_dl !== undefined && payload.hemoglobin_g_dl !== null) {
+    row.hemoglobin_g_dl = payload.hemoglobin_g_dl;
+    row.lab_confirmed = true;
+  } else if (payload.lab_confirmed !== undefined) {
+    row.lab_confirmed = payload.lab_confirmed;
+  }
+
+  let { error } = await supabase.from("child_records").insert([row]);
+  if (error && String(error.message || "").includes("column")) {
+    // Graceful compatibility if 20270101 columns are not yet applied in SQL Editor
+    delete row.muac_cm;
+    delete row.hemoglobin_g_dl;
+    delete row.lab_confirmed;
+    const retry = await supabase.from("child_records").insert([row]);
+    error = retry.error;
+  }
+  if (error) throw error;
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  await supabase
+    .from("growth_visits")
+    .insert([
+      {
+        child_id,
+        district: payload.district,
+        age_months: payload.age_months,
+        weight_kg: wt,
+        height_cm: ht,
+        muac_cm: payload.muac_cm ?? null,
+        hemoglobin_g_dl: payload.hemoglobin_g_dl ?? null,
+        haz,
+        waz,
+        whz,
+        risk_label: riskLabel,
+        notes: "Initial registration intake",
+        recorded_by: user?.email ?? null,
+      },
+    ])
+    .then(() => {}, () => {});
+
+  await logAudit("Add Child", `Registered ${child_id} (${riskLabel}) in ${payload.district}`, child_id);
+
+  let alertNote = "";
+  const isCritical =
+    riskLabel === "High Risk" ||
+    (payload.muac_cm !== null && payload.muac_cm !== undefined && payload.muac_cm < 11.5);
+  if (isCritical) {
+    const alertRes = await triggerHighRiskAlert({
+      child_id,
+      district: payload.district,
+      risk_label: riskLabel,
+      alert_email: payload.alert_email,
+    });
+    if (alertRes.ok) {
+      alertNote = ` · Alert logged for ${alertRes.target_email ?? "admin"}`;
+    }
+  }
+
+  return { child_id, risk_label: riskLabel, alertNote };
+}
+
+export async function recordGrowthVisit(payload: OfflineVisitPayload): Promise<{
+  risk_label: string;
+  haz: number;
+  waz: number;
+  whz: number;
+}> {
+  const supabase = createClient();
+  let waz = 0;
+  let haz = 0;
+  let whz = 0;
+  let riskLabel =
+    payload.muac_cm !== null && payload.muac_cm !== undefined && payload.muac_cm < 11.5
+      ? "High Risk"
+      : payload.muac_cm !== null && payload.muac_cm !== undefined && payload.muac_cm < 12.5
+        ? "Medium Risk"
+        : "Low Risk";
+
+  try {
+    const ml = await predictFull({
+      age_months: payload.age_months,
+      gender: payload.gender || "Female",
+      district: payload.district,
+      weight_kg: payload.weight_kg,
+      height_cm: payload.height_cm,
+      muac_cm: payload.muac_cm ?? undefined,
+      hemoglobin_g_dl: payload.hemoglobin_g_dl ?? undefined,
+      high_risk_threshold: payload.high_risk_threshold,
+      medium_risk_threshold: payload.medium_risk_threshold,
+    });
+    waz = ml.z_scores?.waz ?? 0;
+    haz = ml.z_scores?.haz ?? 0;
+    whz = ml.z_scores?.whz ?? 0;
+    riskLabel = `${ml.risk.risk_level} Risk`;
+  } catch {
+    // Fallback gracefully
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const { error: visitErr } = await supabase.from("growth_visits").insert([
+    {
+      child_id: payload.child_id,
+      district: payload.district,
+      age_months: payload.age_months,
+      weight_kg: payload.weight_kg,
+      height_cm: payload.height_cm,
+      muac_cm: payload.muac_cm ?? null,
+      hemoglobin_g_dl: payload.hemoglobin_g_dl ?? null,
+      haz,
+      waz,
+      whz,
+      risk_label: riskLabel,
+      notes: payload.notes?.trim() || "Follow-up growth monitoring visit",
+      recorded_by: user?.email ?? null,
+    },
+  ]);
+  if (visitErr) throw visitErr;
+
+  const snapPatch: Record<string, unknown> = {
+    age_months: payload.age_months,
+    weight_kg: payload.weight_kg,
+    height_cm: payload.height_cm,
+    bmi: +(payload.weight_kg / (payload.height_cm / 100) ** 2).toFixed(1),
+    haz,
+    waz,
+    whz,
+    risk_label: riskLabel,
+    wasting: whz < -2 || (payload.muac_cm !== null && payload.muac_cm !== undefined && payload.muac_cm < 12.5) ? 1 : 0,
+    stunting: haz < -2 ? 1 : 0,
+    underweight: waz < -2 ? 1 : 0,
+  };
+  if (payload.muac_cm !== undefined && payload.muac_cm !== null) snapPatch.muac_cm = payload.muac_cm;
+  if (payload.hemoglobin_g_dl !== undefined && payload.hemoglobin_g_dl !== null) {
+    snapPatch.hemoglobin_g_dl = payload.hemoglobin_g_dl;
+    snapPatch.lab_confirmed = true;
+  }
+
+  await supabase.from("child_records").update(snapPatch).eq("child_id", payload.child_id);
+  await logAudit(
+    "Growth Visit",
+    `Follow-up recorded for ${payload.child_id} (${riskLabel}${payload.muac_cm ? `, MUAC ${payload.muac_cm}cm` : ""})`,
+    payload.child_id
+  );
+
+  if (
+    riskLabel === "High Risk" ||
+    (payload.muac_cm !== null && payload.muac_cm !== undefined && payload.muac_cm < 11.5)
+  ) {
+    await triggerHighRiskAlert({
+      child_id: payload.child_id,
+      district: payload.district,
+      risk_label: riskLabel,
+      alert_email: payload.alert_email,
+    });
+  }
+
+  return { risk_label: riskLabel, haz, waz, whz };
+}
+
+export async function syncOfflineCaptures(): Promise<{ synced: number; failed: number }> {
+  const pending = await listOfflineCaptures();
+  let synced = 0;
+  let failed = 0;
+  for (const item of pending) {
+    try {
+      if (item.kind === "add_child") {
+        await registerChildRecord(item.payload);
+      } else {
+        await recordGrowthVisit(item.payload);
+      }
+      await removeOfflineCapture(item.id);
+      synced++;
+    } catch {
+      failed++;
+    }
+  }
+  return { synced, failed };
 }

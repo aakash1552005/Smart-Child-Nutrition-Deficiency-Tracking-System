@@ -18,7 +18,8 @@ import {
   UserPlus,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase";
-import { checkHealth, predictFull } from "@/lib/ml-api";
+import { checkHealth } from "@/lib/ml-api";
+import { enqueueOfflineCapture } from "@/lib/offline-queue";
 import { KARNATAKA_DISTRICTS } from "@/lib/constants";
 import {
   fetchAuditLogs,
@@ -27,6 +28,7 @@ import {
   fetchSystemSettings,
   invokeAdminUsers,
   logAudit,
+  registerChildRecord,
   triggerHighRiskAlert,
   updateSystemSettings,
   type StaffRole,
@@ -332,8 +334,11 @@ function ExportTab() {
             </div>
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 font-medium mb-1">DISTRICT</label>
+            <label htmlFor="export-district" className="block text-[11px] text-slate-400 font-medium mb-1">
+              DISTRICT
+            </label>
             <select
+              id="export-district"
               value={district}
               onChange={(e) => setDistrict(e.target.value)}
               className="input-field w-full rounded-lg px-3 py-2 text-xs"
@@ -347,8 +352,11 @@ function ExportTab() {
             </select>
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 font-medium mb-1">RISK LEVEL</label>
+            <label htmlFor="export-risk" className="block text-[11px] text-slate-400 font-medium mb-1">
+              RISK LEVEL
+            </label>
             <select
+              id="export-risk"
               value={risk}
               onChange={(e) => setRisk(e.target.value)}
               className="input-field w-full rounded-lg px-3 py-2 text-xs"
@@ -655,7 +663,7 @@ function UsersTab() {
                     <td className="py-2.5 px-4">
                       {isAdmin && !isSelf ? (
                         <select
-                          aria-label={`Role for ${u.email}`}
+                          aria-label={`Role for ${u.email || u.full_name || u.id}`}
                           value={u.role}
                           disabled={rowBusy}
                           onChange={(e) =>
@@ -675,7 +683,7 @@ function UsersTab() {
                     <td className="py-2.5 px-4">
                       {isAdmin && !isSelf && u.role !== "state_admin" ? (
                         <select
-                          aria-label={`District for ${u.email}`}
+                          aria-label={`District for ${u.email || u.full_name || u.id}`}
                           value={u.district || KARNATAKA_DISTRICTS[0]}
                           disabled={rowBusy}
                           onChange={(e) => handleRoleChange(u.id, u.role, e.target.value)}
@@ -811,6 +819,8 @@ function AddChildTab() {
   const [district, setDistrict] = useState("Kalaburagi");
   const [weightKg, setWeightKg] = useState("9.2");
   const [heightCm, setHeightCm] = useState("78.5");
+  const [muacCm, setMuacCm] = useState("");
+  const [hemoglobin, setHemoglobin] = useState("");
   const [income, setIncome] = useState("Low");
   const [motherEdu, setMotherEdu] = useState("Primary");
   const [hhSize, setHhSize] = useState("4");
@@ -838,6 +848,8 @@ function AddChildTab() {
     const wt = parseFloat(weightKg);
     const ht = parseFloat(heightCm);
     const hh = parseInt(hhSize, 10) || 4;
+    const muac = muacCm.trim() ? parseFloat(muacCm) : null;
+    const hb = hemoglobin.trim() ? parseFloat(hemoglobin) : null;
 
     if (Number.isNaN(age) || age < 0 || age > 60) {
       setErrMsg("Age must be between 0 and 60 months.");
@@ -851,110 +863,88 @@ function AddChildTab() {
       setErrMsg("Height must be between 40 and 150 cm.");
       return;
     }
+    if (muac !== null && (Number.isNaN(muac) || muac < 6 || muac > 26)) {
+      setErrMsg("MUAC must be between 6.0 and 26.0 cm.");
+      return;
+    }
+    if (hb !== null && (Number.isNaN(hb) || hb < 2 || hb > 20)) {
+      setErrMsg("Hemoglobin must be between 2.0 and 20.0 g/dL.");
+      return;
+    }
+
+    const capturePayload = {
+      age_months: age,
+      gender,
+      district,
+      weight_kg: wt,
+      height_cm: ht,
+      muac_cm: muac,
+      hemoglobin_g_dl: hb,
+      lab_confirmed: hb !== null,
+      family_income: income,
+      mother_education: motherEdu,
+      household_size: hh,
+      vaccination_status: vacc,
+      breastfeeding: bf,
+      poshan_abhiyaan: poshan === "Yes" ? 1 : 0,
+      vitamin_a_deficiency: vitA === "Yes" ? 1 : 0,
+      iron_deficiency: iron === "Yes" ? 1 : 0,
+      protein_deficiency: protein === "Yes" ? 1 : 0,
+      zinc_deficiency: zinc === "Yes" ? 1 : 0,
+      underweight: uw === "Yes" ? 1 : 0,
+      wasting: wasting === "Yes" ? 1 : 0,
+      stunting: stunting === "Yes" ? 1 : 0,
+      high_risk_threshold: settingsRes?.data?.high_risk_threshold
+        ? Number(settingsRes.data.high_risk_threshold)
+        : undefined,
+      medium_risk_threshold: settingsRes?.data?.medium_risk_threshold
+        ? Number(settingsRes.data.medium_risk_threshold)
+        : undefined,
+      alert_email: settingsRes?.data?.alert_email,
+    };
 
     setErrMsg("");
     setStatus("saving");
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      const queueId = await enqueueOfflineCapture({
+        kind: "add_child",
+        payload: capturePayload,
+      });
+      setLastSaved({
+        id: queueId,
+        risk: "Queued Offline",
+        alertNote: " · Saved in IndexedDB (auto-syncs when 4G returns)",
+      });
+      setStatus("done");
+      return;
+    }
+
     try {
-      let bmi = +(wt / (ht / 100) ** 2).toFixed(1);
-      let waz = 0;
-      let haz = 0;
-      let whz = 0;
-      let riskLabel =
-        wasting === "Yes" || stunting === "Yes"
-          ? "High Risk"
-          : uw === "Yes" || vitA === "Yes" || iron === "Yes"
-            ? "Medium Risk"
-            : "Low Risk";
-
-      // Score via FastAPI WHO LMS engine first
-      try {
-        const ml = await predictFull({
-          age_months: age,
-          gender,
-          district,
-          weight_kg: wt,
-          height_cm: ht,
-          family_income: income,
-          mother_education: motherEdu,
-          household_size: hh,
-          vaccination_status: vacc,
-          poshan_abhiyaan: poshan === "Yes" ? 1 : 0,
-          vitamin_a: vitA === "Yes" ? 1 : 0,
-          iron: iron === "Yes" ? 1 : 0,
-          protein_deficiency: protein === "Yes" ? 1 : 0,
-          zinc_deficiency: zinc === "Yes" ? 1 : 0,
-          underweight: uw === "Yes" ? 1 : 0,
-          wasting: wasting === "Yes" ? 1 : 0,
-          stunting: stunting === "Yes" ? 1 : 0,
-          high_risk_threshold: settingsRes?.data?.high_risk_threshold
-            ? Number(settingsRes.data.high_risk_threshold)
-            : undefined,
-          medium_risk_threshold: settingsRes?.data?.medium_risk_threshold
-            ? Number(settingsRes.data.medium_risk_threshold)
-            : undefined,
-        });
-        bmi = ml.bmi ?? bmi;
-        waz = ml.z_scores?.waz ?? 0;
-        haz = ml.z_scores?.haz ?? 0;
-        whz = ml.z_scores?.whz ?? 0;
-        riskLabel = `${ml.risk.risk_level} Risk`;
-      } catch {
-        // If ML API is sleeping, fall back to heuristic label safely
-      }
-
-      const child_id = "KA" + Date.now().toString().slice(-8);
-      const supabase = createClient();
-      const { error } = await supabase.from("child_records").insert([
-        {
-          child_id,
-          age_months: age,
-          gender,
-          district,
-          weight_kg: wt,
-          height_cm: ht,
-          bmi,
-          waz,
-          haz,
-          whz,
-          risk_label: riskLabel,
-          vaccination_status: vacc,
-          breastfeeding: bf,
-          poshan_abhiyaan: poshan === "Yes" ? 1 : 0,
-          icds_enrolled: 0,
-          mid_day_meal: 0,
-          vitamin_a_deficiency: vitA === "Yes" ? 1 : 0,
-          iron_deficiency: iron === "Yes" ? 1 : 0,
-          protein_deficiency: protein === "Yes" ? 1 : 0,
-          zinc_deficiency: zinc === "Yes" ? 1 : 0,
-          underweight: uw === "Yes" ? 1 : 0,
-          wasting: wasting === "Yes" ? 1 : 0,
-          stunting: stunting === "Yes" ? 1 : 0,
-          family_income: income,
-          mother_education: motherEdu,
-          household_size: hh,
-        },
-      ]);
-      if (error) throw error;
-
-      await logAudit("Add Child", `Registered ${child_id} (${riskLabel}) in ${district}`, child_id);
-      let alertNote = "";
-      if (riskLabel === "High Risk") {
-        const alertRes = await triggerHighRiskAlert({
-          child_id,
-          district,
-          risk_label: riskLabel,
-          alert_email: settingsRes?.data?.alert_email,
-        });
-        if (alertRes.ok) {
-          alertNote = ` · Alert logged for ${alertRes.target_email ?? "admin"}`;
-        }
-      }
+      const saved = await registerChildRecord(capturePayload);
       await queryClient.invalidateQueries();
-      setLastSaved({ id: child_id, risk: riskLabel, alertNote });
+      setLastSaved({
+        id: saved.child_id,
+        risk: saved.risk_label,
+        alertNote: saved.alertNote,
+      });
       setStatus("done");
     } catch (e: any) {
-      setErrMsg(e?.message || "Insert failed.");
-      setStatus("error");
+      const msg = String(e?.message || "");
+      if (msg.toLowerCase().includes("fetch") || msg.toLowerCase().includes("network")) {
+        const queueId = await enqueueOfflineCapture({
+          kind: "add_child",
+          payload: capturePayload,
+        });
+        setLastSaved({
+          id: queueId,
+          risk: "Queued Offline",
+          alertNote: " · Network interrupted; queued in IndexedDB for auto-sync",
+        });
+        setStatus("done");
+      } else {
+        setErrMsg(msg || "Insert failed.");
+        setStatus("error");
+      }
     }
   }
 
@@ -987,8 +977,11 @@ function AddChildTab() {
       <div className="surface-card p-5 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Age (0–60 months) *</label>
+            <label htmlFor="add-age" className="block text-[11px] text-slate-400 mb-1">
+              Age (0–60 months) *
+            </label>
             <input
+              id="add-age"
               type="number"
               value={ageMonths}
               onChange={(e) => setAgeMonths(e.target.value)}
@@ -996,8 +989,11 @@ function AddChildTab() {
             />
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Weight (1.5–40 kg) *</label>
+            <label htmlFor="add-weight" className="block text-[11px] text-slate-400 mb-1">
+              Weight (1.5–40 kg) *
+            </label>
             <input
+              id="add-weight"
               type="number"
               step="0.1"
               value={weightKg}
@@ -1006,8 +1002,11 @@ function AddChildTab() {
             />
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Height (40–150 cm) *</label>
+            <label htmlFor="add-height" className="block text-[11px] text-slate-400 mb-1">
+              Height (40–150 cm) *
+            </label>
             <input
+              id="add-height"
               type="number"
               step="0.1"
               value={heightCm}
@@ -1016,8 +1015,43 @@ function AddChildTab() {
             />
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Sex</label>
+            <label htmlFor="add-muac" className="block text-[11px] text-slate-400 mb-1">
+              MUAC (cm · SAM &lt;11.5)
+            </label>
+            <input
+              id="add-muac"
+              type="number"
+              step="0.1"
+              min={6}
+              max={26}
+              placeholder="Optional e.g. 12.2"
+              value={muacCm}
+              onChange={(e) => setMuacCm(e.target.value)}
+              className="input-field w-full rounded-lg px-3 py-2 text-xs"
+            />
+          </div>
+          <div>
+            <label htmlFor="add-hb" className="block text-[11px] text-slate-400 mb-1">
+              Hemoglobin (g/dL · Lab)
+            </label>
+            <input
+              id="add-hb"
+              type="number"
+              step="0.1"
+              min={2}
+              max={20}
+              placeholder="Optional e.g. 10.6"
+              value={hemoglobin}
+              onChange={(e) => setHemoglobin(e.target.value)}
+              className="input-field w-full rounded-lg px-3 py-2 text-xs"
+            />
+          </div>
+          <div>
+            <label htmlFor="add-gender" className="block text-[11px] text-slate-400 mb-1">
+              Sex
+            </label>
             <select
+              id="add-gender"
               value={gender}
               onChange={(e) => setGender(e.target.value)}
               className="input-field w-full rounded-lg px-3 py-2 text-xs"
@@ -1027,8 +1061,11 @@ function AddChildTab() {
             </select>
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">District</label>
+            <label htmlFor="add-district" className="block text-[11px] text-slate-400 mb-1">
+              District
+            </label>
             <select
+              id="add-district"
               value={district}
               onChange={(e) => setDistrict(e.target.value)}
               className="input-field w-full rounded-lg px-3 py-2 text-xs"
@@ -1039,8 +1076,11 @@ function AddChildTab() {
             </select>
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Family Income</label>
+            <label htmlFor="add-income" className="block text-[11px] text-slate-400 mb-1">
+              Family Income
+            </label>
             <select
+              id="add-income"
               value={income}
               onChange={(e) => setIncome(e.target.value)}
               className="input-field w-full rounded-lg px-3 py-2 text-xs"
@@ -1052,8 +1092,11 @@ function AddChildTab() {
             </select>
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Mother Education</label>
+            <label htmlFor="add-edu" className="block text-[11px] text-slate-400 mb-1">
+              Mother Education
+            </label>
             <select
+              id="add-edu"
               value={motherEdu}
               onChange={(e) => setMotherEdu(e.target.value)}
               className="input-field w-full rounded-lg px-3 py-2 text-xs"
@@ -1065,8 +1108,11 @@ function AddChildTab() {
             </select>
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Vaccination</label>
+            <label htmlFor="add-vacc" className="block text-[11px] text-slate-400 mb-1">
+              Vaccination
+            </label>
             <select
+              id="add-vacc"
               value={vacc}
               onChange={(e) => setVacc(e.target.value)}
               className="input-field w-full rounded-lg px-3 py-2 text-xs"
@@ -1077,8 +1123,11 @@ function AddChildTab() {
             </select>
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">POSHAN Enrolled</label>
+            <label htmlFor="add-poshan" className="block text-[11px] text-slate-400 mb-1">
+              POSHAN Enrolled
+            </label>
             <select
+              id="add-poshan"
               value={poshan}
               onChange={(e) => setPoshan(e.target.value)}
               className="input-field w-full rounded-lg px-3 py-2 text-xs"
@@ -1088,8 +1137,11 @@ function AddChildTab() {
             </select>
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Breastfeeding</label>
+            <label htmlFor="add-bf" className="block text-[11px] text-slate-400 mb-1">
+              Breastfeeding
+            </label>
             <select
+              id="add-bf"
               value={bf}
               onChange={(e) => setBf(e.target.value)}
               className="input-field w-full rounded-lg px-3 py-2 text-xs"
@@ -1099,8 +1151,11 @@ function AddChildTab() {
             </select>
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Household Size</label>
+            <label htmlFor="add-hh" className="block text-[11px] text-slate-400 mb-1">
+              Household Size
+            </label>
             <input
+              id="add-hh"
               type="number"
               min={1}
               max={20}
@@ -1120,19 +1175,25 @@ function AddChildTab() {
             ["Underweight", uw, setUw],
             ["Wasting", wasting, setWasting],
             ["Stunting", stunting, setStunting],
-          ] as [string, string, (v: string) => void][]).map(([label, val, setter]) => (
-            <div key={label}>
-              <label className="block text-[11px] text-slate-400 mb-1">{label}</label>
-              <select
-                value={val}
-                onChange={(e) => setter(e.target.value)}
-                className="input-field w-full rounded-lg px-3 py-1.5 text-xs"
-              >
-                <option>No</option>
-                <option>Yes</option>
-              </select>
-            </div>
-          ))}
+          ] as [string, string, (v: string) => void][]).map(([label, val, setter]) => {
+            const fieldId = `add-flag-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+            return (
+              <div key={label}>
+                <label htmlFor={fieldId} className="block text-[11px] text-slate-400 mb-1">
+                  {label}
+                </label>
+                <select
+                  id={fieldId}
+                  value={val}
+                  onChange={(e) => setter(e.target.value)}
+                  className="input-field w-full rounded-lg px-3 py-1.5 text-xs"
+                >
+                  <option>No</option>
+                  <option>Yes</option>
+                </select>
+              </div>
+            );
+          })}
         </div>
 
         <div className="flex justify-end">

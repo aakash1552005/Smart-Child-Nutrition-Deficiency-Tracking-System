@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Search, Download, RefreshCw, Eye } from "lucide-react";
+import { Search, Download, RefreshCw, Eye, X } from "lucide-react";
+import { DEFICIENCIES } from "@/lib/constants";
 import { fetchChildRecords, logAudit } from "@/lib/supabase-data";
 import { useDashboardContext } from "@/components/dashboard/DashboardContext";
 import { ErrorBanner } from "@/components/dashboard/Skeletons";
@@ -29,6 +31,7 @@ const DISPLAY_COLS = [
   "district",
   "height_cm",
   "weight_kg",
+  "muac_cm",
   "bmi",
   "haz",
   "waz",
@@ -58,6 +61,7 @@ const COL_LABELS: Record<string, string> = {
   district: "District",
   height_cm: "Height",
   weight_kg: "Weight",
+  muac_cm: "MUAC",
   bmi: "BMI",
   haz: "HAZ",
   waz: "WAZ",
@@ -82,22 +86,54 @@ const COL_LABELS: Record<string, string> = {
 
 const PAGE_SIZE = 50;
 
-export default function RecordsPage() {
+function RecordsContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { district, ageBand, districts, openChildDrawer } = useDashboardContext();
+
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
   const [localDist, setLocalDist] = useState("UseGlobal");
   const [risk, setRisk] = useState("All");
+  const [deficiency, setDeficiency] = useState("All");
+  const [vacIncomplete, setVacIncomplete] = useState(false);
+
+  useEffect(() => {
+    const qRisk = searchParams.get("risk");
+    const qDef = searchParams.get("deficiency");
+    const qVac = searchParams.get("vaccination");
+    if (qRisk && ["All", "High", "Medium", "Low"].includes(qRisk)) {
+      setRisk(qRisk);
+    }
+    if (qDef && DEFICIENCIES.some((d) => d.key === qDef)) {
+      setDeficiency(qDef);
+    }
+    if (qVac === "incomplete") {
+      setVacIncomplete(true);
+    }
+    setPage(0);
+  }, [searchParams]);
 
   const effectiveDistrict = localDist === "UseGlobal" ? district : localDist;
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
-    queryKey: ["records", effectiveDistrict, ageBand, risk, search, page],
+    queryKey: [
+      "records",
+      effectiveDistrict,
+      ageBand,
+      risk,
+      deficiency,
+      vacIncomplete,
+      search,
+      page,
+    ],
     queryFn: () =>
       fetchChildRecords({
         district: effectiveDistrict,
         age_band: ageBand,
         risk_label: risk,
+        deficiency: deficiency === "All" ? undefined : deficiency,
+        vaccination_incomplete: vacIncomplete,
         search,
         limit: PAGE_SIZE,
         offset: page * PAGE_SIZE,
@@ -107,6 +143,14 @@ export default function RecordsPage() {
   const records = data?.data ?? [];
   const total = data?.count ?? 0;
   const totalPages = Math.ceil(total / PAGE_SIZE);
+
+  function clearSpecialFilters() {
+    setRisk("All");
+    setDeficiency("All");
+    setVacIncomplete(false);
+    setPage(0);
+    router.replace("/dashboard/records");
+  }
 
   function exportCSV() {
     if (!records.length) return;
@@ -134,6 +178,12 @@ export default function RecordsPage() {
         </span>
       );
     }
+    if (col === "muac_cm") {
+      const num = parseFloat(val);
+      if (Number.isNaN(num)) return <span className="text-slate-600">—</span>;
+      const cls = num < 11.5 ? "text-red-400 font-bold" : num < 12.5 ? "text-amber-400 font-semibold" : "text-teal-300";
+      return <span className={`tabular-nums ${cls}`}>{num.toFixed(1)} cm</span>;
+    }
     if (BOOL_COLS.has(col)) {
       const pos =
         val === true || val === "Yes" || val === "Complete" || val === 1 || val === "1";
@@ -150,11 +200,7 @@ export default function RecordsPage() {
       if (Number.isNaN(num)) return String(val);
       const isNeg = ["haz", "waz", "whz"].includes(col) && num < -2;
       return (
-        <span
-          className={`tabular-nums font-medium ${
-            isNeg ? "text-red-400" : "text-slate-300"
-          }`}
-        >
+        <span className={`tabular-nums font-medium ${isNeg ? "text-red-400" : "text-slate-300"}`}>
           {num.toFixed(2)}
         </span>
       );
@@ -162,13 +208,15 @@ export default function RecordsPage() {
     return <span className="text-slate-300 tabular-nums">{String(val)}</span>;
   }
 
+  const defMeta = DEFICIENCIES.find((d) => d.key === deficiency);
+
   return (
     <div className="p-4 md:p-6 space-y-5 animate-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white">Child Health Records</h1>
           <p className="text-xs text-slate-400 mt-1 tabular-nums">
-            {total.toLocaleString()} records · Click any row or Child ID to open the Child 360° drawer
+            {total.toLocaleString()} matching records · Click any row to open the longitudinal Child 360° drawer
           </p>
         </div>
         <div className="flex gap-2">
@@ -199,54 +247,117 @@ export default function RecordsPage() {
       )}
 
       {/* Filter Bar */}
-      <div className="surface-card p-3.5 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(0);
-            }}
-            placeholder="Search by Child ID (e.g. KA00012)..."
-            className="input-field w-full rounded-lg pl-8 pr-3 py-2 text-xs"
-          />
-        </div>
-        <select
-          value={localDist}
-          onChange={(e) => {
-            setLocalDist(e.target.value);
-            setPage(0);
-          }}
-          className="input-field rounded-lg px-3 py-2 text-xs"
-        >
-          <option value="UseGlobal">Global ({district})</option>
-          <option value="All">All Districts</option>
-          {districts.map((d) => (
-            <option key={d} value={d}>
-              {d}
-            </option>
-          ))}
-        </select>
-        <div className="flex items-center gap-1.5">
-          {["All", "High", "Medium", "Low"].map((r) => (
-            <button
-              key={r}
-              type="button"
-              onClick={() => {
-                setRisk(r);
+      <div className="surface-card p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              id="records-search"
+              aria-label="Search Child ID"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
                 setPage(0);
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                risk === r
-                  ? "bg-teal-500/15 border-teal-500/40 text-teal-300"
-                  : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              {r}
-            </button>
-          ))}
+              placeholder="Search by Child ID (e.g. KA00012)..."
+              className="input-field w-full rounded-lg pl-8 pr-3 py-2 text-xs"
+            />
+          </div>
+          <select
+            id="records-district"
+            aria-label="Filter records by district"
+            value={localDist}
+            onChange={(e) => {
+              setLocalDist(e.target.value);
+              setPage(0);
+            }}
+            className="input-field rounded-lg px-3 py-2 text-xs"
+          >
+            <option value="UseGlobal">Global ({district})</option>
+            <option value="All">All Districts</option>
+            {districts.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+          <select
+            id="records-deficiency"
+            aria-label="Filter records by deficiency"
+            value={deficiency}
+            onChange={(e) => {
+              setDeficiency(e.target.value);
+              setPage(0);
+            }}
+            className="input-field rounded-lg px-3 py-2 text-xs"
+          >
+            <option value="All">All Deficiencies</option>
+            {DEFICIENCIES.map((d) => (
+              <option key={d.key} value={d.key}>
+                {d.short} Positive
+              </option>
+            ))}
+          </select>
+          <div className="flex items-center gap-1.5">
+            {["All", "High", "Medium", "Low"].map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => {
+                  setRisk(r);
+                  setPage(0);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                  risk === r
+                    ? "bg-teal-500/15 border-teal-500/40 text-teal-300"
+                    : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
         </div>
+
+        {(defMeta || vacIncomplete || risk !== "All") && (
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="text-slate-400">Active filters:</span>
+            {risk !== "All" && (
+              <button
+                type="button"
+                onClick={() => setRisk("All")}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-500/15 text-red-200 border border-red-500/30"
+              >
+                Risk: {risk} <X className="w-3 h-3" />
+              </button>
+            )}
+            {defMeta && (
+              <button
+                type="button"
+                onClick={() => setDeficiency("All")}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-500/15 text-teal-200 border border-teal-500/30"
+              >
+                Condition: {defMeta.short} <X className="w-3 h-3" />
+              </button>
+            )}
+            {vacIncomplete && (
+              <button
+                type="button"
+                onClick={() => setVacIncomplete(false)}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-500/30"
+              >
+                Vaccination: Partial / None <X className="w-3 h-3" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={clearSpecialFilters}
+              className="text-slate-400 hover:text-white underline ml-1"
+            >
+              Reset all
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Table */}
@@ -333,5 +444,17 @@ export default function RecordsPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function RecordsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-6 text-xs text-slate-400">Loading child health records...</div>
+      }
+    >
+      <RecordsContent />
+    </Suspense>
   );
 }
