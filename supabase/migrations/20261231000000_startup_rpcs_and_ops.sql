@@ -17,15 +17,24 @@ CREATE INDEX IF NOT EXISTS idx_child_records_child_id
 -- 2. Operational Tables
 CREATE TABLE IF NOT EXISTS public.profiles (
   id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  email text NOT NULL UNIQUE,
+  email text,
   full_name text NOT NULL DEFAULT 'Portal User',
-  role text NOT NULL DEFAULT 'district_officer'
-    CHECK (role IN ('state_admin', 'district_officer', 'analyst', 'viewer')),
+  role text NOT NULL DEFAULT 'district_officer',
   district text,
   active boolean NOT NULL DEFAULT true,
   last_login timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Ensure columns exist even if an older public.profiles table predated this migration
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS email text,
+  ADD COLUMN IF NOT EXISTS full_name text NOT NULL DEFAULT 'Portal User',
+  ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'district_officer',
+  ADD COLUMN IF NOT EXISTS district text,
+  ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS last_login timestamptz,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 
 CREATE TABLE IF NOT EXISTS public.interventions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
