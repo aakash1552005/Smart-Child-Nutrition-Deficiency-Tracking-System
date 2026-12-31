@@ -1,229 +1,373 @@
 "use client";
-import { useState, useEffect } from "react";
-import { Gift, TrendingUp, Users, AlertCircle, Search, ChevronDown, UserX, CheckCircle2 } from "lucide-react";
-import { createClient } from "@/lib/supabase";
-import { DISTRICTS } from "@/lib/mock-data";
 
-const SCHEMES = [
-  { key:"poshan_abhiyaan", name:"POSHAN Abhiyaan",       color:"#f59e0b", desc:"Supplementary nutrition and growth monitoring" },
-  { key:"icds_enrolled",   name:"ICDS Programme",         color:"#14b8a6", desc:"Integrated Child Development Services" },
-  { key:"mid_day_meal",    name:"Mid-Day Meal",           color:"#60a5fa", desc:"School nutrition programme" },
-];
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Gift,
+  TrendingUp,
+  Users,
+  AlertCircle,
+  Search,
+  ChevronDown,
+  UserX,
+  CheckCircle2,
+  PlusCircle,
+  Download,
+} from "lucide-react";
+import { WELFARE_SCHEMES } from "@/lib/constants";
+import {
+  enrollChildInScheme,
+  fetchChildRecords,
+  fetchSchemeCoverage,
+  logAudit,
+} from "@/lib/supabase-data";
+import { useDashboardContext } from "@/components/dashboard/DashboardContext";
+import { DashboardSkeleton, ErrorBanner } from "@/components/dashboard/Skeletons";
 
-const RISK_COLOR = (r:string) =>
-  r==="High Risk"||r==="High" ? { color:"#ef4444", bg:"rgba(239,68,68,0.1)" }
-  : r==="Medium Risk"||r==="Medium" ? { color:"#f59e0b", bg:"rgba(245,158,11,0.1)" }
-  : { color:"#14b8a6", bg:"rgba(20,184,166,0.1)" };
+const RISK_STYLE = (r: string) =>
+  r?.toLowerCase().includes("high")
+    ? "risk-high"
+    : r?.toLowerCase().includes("med")
+      ? "risk-medium"
+      : "risk-low";
 
 export default function SchemesPage() {
-  const [allRecords, setAllRecords]   = useState<any[]>([]);
-  const [loading, setLoading]         = useState(true);
-  const [activeScheme, setActiveScheme] = useState<string|null>(null);
-  const [distFilter, setDistFilter]   = useState("All");
-  const [riskFilter, setRiskFilter]   = useState("All");
-  const [search, setSearch]           = useState("");
+  const queryClient = useQueryClient();
+  const { district, ageBand, districts, openChildDrawer } = useDashboardContext();
 
-  useEffect(() => {
-    async function load() {
-      const supabase = createClient();
-      let all: any[] = [];
-      try {
-        let from = 0;
-        while (true) {
-          const { data, error } = await supabase.from("child_records")
-            .select("child_id,age_months,gender,district,risk_label,poshan_abhiyaan,icds_enrolled,mid_day_meal,vaccination_status,breastfeeding")
-            .range(from, from + 999);
-          if (error || !data || data.length === 0) break;
-          all = [...all, ...data];
-          if (data.length < 1000) break;
-          from += 1000;
-        }
-      } catch {
-        all = [];
-      }
-      setAllRecords(all);
-      setLoading(false);
+  const [activeScheme, setActiveScheme] = useState<"poshan_abhiyaan" | "icds_enrolled" | "mid_day_meal" | null>(
+    "poshan_abhiyaan"
+  );
+  const [riskFilter, setRiskFilter] = useState("All");
+  const [localDist, setLocalDist] = useState("UseGlobal");
+  const [search, setSearch] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+
+  const effectiveDistrict = localDist === "UseGlobal" ? district : localDist;
+
+  const { data: coverage, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["schemes", effectiveDistrict],
+    queryFn: () => fetchSchemeCoverage(effectiveDistrict),
+  });
+
+  const { data: queueRes, isLoading: queueLoading } = useQuery({
+    queryKey: ["scheme-unenrolled", activeScheme, effectiveDistrict, riskFilter, ageBand, search],
+    queryFn: () =>
+      fetchChildRecords({
+        district: effectiveDistrict,
+        risk_label: riskFilter,
+        age_band:
+          activeScheme === "mid_day_meal" && ageBand === "All"
+            ? "24-60m"
+            : ageBand,
+        search,
+        scheme_unenrolled: activeScheme ?? undefined,
+        limit: 50,
+        offset: 0,
+      }),
+    enabled: Boolean(activeScheme),
+  });
+
+  if (isLoading) return <DashboardSkeleton />;
+  if (isError || !coverage) {
+    return (
+      <ErrorBanner
+        message={(error as Error)?.message || "Could not load welfare scheme coverage."}
+        onRetry={() => refetch()}
+      />
+    );
+  }
+
+  const schemeStats = WELFARE_SCHEMES.map((s) => {
+    const bucket = coverage[s.key];
+    const enrolled = bucket?.enrolled ?? 0;
+    const eligible = bucket?.eligible ?? 0;
+    const unenrolled = Math.max(0, eligible - enrolled);
+    const pct = eligible ? Math.round((enrolled / eligible) * 100) : 0;
+    const badge =
+      pct >= 70
+        ? { text: "Strong", color: "#34d399", bg: "rgba(52,211,153,0.12)" }
+        : pct >= 50
+          ? { text: "Moderate", color: "#f59e0b", bg: "rgba(245,158,11,0.12)" }
+          : { text: "Outreach Needed", color: "#f87171", bg: "rgba(248,113,113,0.12)" };
+    return { ...s, enrolled, eligible, unenrolled, pct, badge };
+  });
+
+  const avgCoverage = schemeStats.length
+    ? Math.round(schemeStats.reduce((sum, x) => sum + x.pct, 0) / schemeStats.length)
+    : 0;
+
+  const unenrolledList = queueRes?.data ?? [];
+  const queueTotal = queueRes?.count ?? 0;
+
+  async function handleQuickEnroll(child: any) {
+    if (!activeScheme) return;
+    setBusyId(child.child_id);
+    setNotice("");
+    try {
+      await enrollChildInScheme(child.child_id, child.district, activeScheme, "Enrolled via Welfare Outreach Queue");
+      setNotice(`Enrolled ${child.child_id} in ${activeScheme.replace(/_/g, " ")}.`);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["schemes"] }),
+        queryClient.invalidateQueries({ queryKey: ["scheme-unenrolled"] }),
+        queryClient.invalidateQueries({ queryKey: ["overview"] }),
+      ]);
+    } catch (e: any) {
+      setNotice(e?.message || "Failed to update enrollment.");
+    } finally {
+      setBusyId(null);
     }
-    load();
-  }, []);
+  }
 
-  const total = allRecords.length;
-
-  // Per-scheme stats
-  const schemeStats = SCHEMES.map(s => {
-    const enrolled   = allRecords.filter(r => r[s.key]==="Yes"||r[s.key]===true||r[s.key]===1).length;
-    const unenrolled = total - enrolled;
-    const pct        = total ? Math.round(enrolled/total*100) : 0;
-    return { ...s, enrolled, unenrolled, eligible: total, pct,
-      badge: pct>=70 ? { text:"Good", color:"#34d399", bg:"rgba(52,211,153,0.1)" }
-           : pct>=50 ? { text:"Moderate", color:"#f59e0b", bg:"rgba(245,158,11,0.1)" }
-           : { text:"Needs attention", color:"#f87171", bg:"rgba(248,113,113,0.1)" }
-    };
-  });
-
-  const totalEnrolled   = Math.max(...schemeStats.map(s=>s.enrolled));
-  const totalUnenrolled = allRecords.filter(r =>
-    !["Yes",true,1].includes(r.poshan_abhiyaan) &&
-    !["Yes",true,1].includes(r.icds_enrolled) &&
-    !["Yes",true,1].includes(r.mid_day_meal)
-  ).length;
-  const avgCoverage = total ? Math.round(schemeStats.reduce((s,x)=>s+x.pct,0)/schemeStats.length) : 0;
-
-  // Unenrolled list for active scheme
-  const scheme = schemeStats.find(s => s.key === activeScheme);
-  const unenrolledList = activeScheme
-    ? allRecords.filter(r => !["Yes",true,1].includes(r[activeScheme]))
-    : [];
-
-  const filtered = unenrolledList.filter(c => {
-    if (distFilter!=="All" && c.district!==distFilter) return false;
-    if (riskFilter!=="All" && !c.risk_label?.toLowerCase().includes(riskFilter.toLowerCase())) return false;
-    if (search && !c.child_id?.toLowerCase().includes(search.toLowerCase())) return false;
-    return true;
-  });
-
-  const S = { padding:"7px 12px", background:"rgba(30,41,59,0.8)", border:"1px solid rgba(148,163,184,0.12)", borderRadius:8, color:"#cbd5e1", fontSize:12, outline:"none" } as const;
+  function exportOutreachCSV() {
+    if (!unenrolledList.length || !activeScheme) return;
+    const cols = ["child_id", "age_months", "gender", "district", "risk_label", "vaccination_status", "breastfeeding"];
+    const lines = [
+      cols.join(","),
+      ...unenrolledList.map((r: any) => cols.map((c) => r[c] ?? "").join(",")),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `outreach_${activeScheme}_${effectiveDistrict}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    logAudit("Schemes", `Exported ${unenrolledList.length} unenrolled outreach rows for ${activeScheme}`);
+  }
 
   return (
-    <div style={{ padding:24 }}>
-      <h1 style={{ fontSize:24, fontWeight:700, color:"white", marginBottom:4 }}>Welfare Schemes</h1>
-      <p style={{ fontSize:13, color:"#94a3b8", marginBottom:24 }}>Scheme enrollment and coverage tracking across Karnataka · Live from Supabase</p>
+    <div className="p-4 md:p-6 space-y-6 animate-fade-in">
+      <div>
+        <h1 className="text-2xl font-bold text-white">Welfare Schemes &amp; Outreach</h1>
+        <p className="text-xs text-slate-400 mt-1">
+          Age-aware eligibility tracking and 1-click enrollment across Karnataka ·{" "}
+          {effectiveDistrict === "All" ? "Statewide" : effectiveDistrict}
+        </p>
+      </div>
 
-      {/* Summary stats */}
-      <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:16, marginBottom:24 }}>
+      {notice && (
+        <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 px-4 py-2.5 text-xs text-teal-200 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0" />
+          {notice}
+        </div>
+      )}
+
+      {/* Summary KPIs */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {[
-          { label:"Active Schemes",      value: SCHEMES.length,              icon:Gift,        color:"#14b8a6" },
-          { label:"Total Children",       value: loading?"...":total.toLocaleString(), icon:Users, color:"#60a5fa" },
-          { label:"Avg Coverage",         value: loading?"...":`${avgCoverage}%`,  icon:TrendingUp, color:"#34d399" },
-          { label:"Unenrolled (All)",     value: loading?"...":totalUnenrolled.toLocaleString(), icon:UserX, color:"#f87171" },
-        ].map(({ label, value, icon:Icon, color }) => (
-          <div key={label} className="glass stat-card" style={{ borderRadius:16, padding:20 }}>
-            <div style={{ display:"flex", alignItems:"center", gap:12 }}>
-              <div style={{ width:38, height:38, borderRadius:10, background:`${color}20`, display:"flex", alignItems:"center", justifyContent:"center" }}>
-                <Icon size={18} color={color} />
+          { label: "Active Programmes", value: WELFARE_SCHEMES.length, icon: Gift, color: "#14b8a6" },
+          { label: "Cohort Children", value: coverage.total.toLocaleString(), icon: Users, color: "#60a5fa" },
+          { label: "Avg Eligibility Coverage", value: `${avgCoverage}%`, icon: TrendingUp, color: "#34d399" },
+          { label: "Zero-Scheme Children", value: coverage.unenrolled_all.toLocaleString(), icon: UserX, color: "#f87171" },
+        ].map(({ label, value, icon: Icon, color }) => (
+          <div key={label} className="surface-card stat-card p-5 flex items-center gap-3.5">
+            <div
+              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+              style={{ background: `${color}1f` }}
+            >
+              <Icon size={18} color={color} />
+            </div>
+            <div>
+              <div className="text-2xl font-extrabold tabular-nums" style={{ color }}>
+                {value}
               </div>
-              <div>
-                <div style={{ fontSize:22, fontWeight:700, color }}>{value}</div>
-                <div style={{ fontSize:12, color:"#94a3b8" }}>{label}</div>
-              </div>
+              <div className="text-xs text-slate-400">{label}</div>
             </div>
           </div>
         ))}
       </div>
 
-      {/* Scheme cards */}
-      <div style={{ display:"flex", flexDirection:"column" as const, gap:16, marginBottom:24 }}>
-        {schemeStats.map(s => {
+      {/* Scheme Cards */}
+      <div className="space-y-4">
+        {schemeStats.map((s) => {
           const isOpen = activeScheme === s.key;
           return (
-            <div key={s.key} className="glass" style={{ borderRadius:16, overflow:"hidden" }}>
-              <div style={{ padding:24 }}>
-                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", gap:16 }}>
-                  <div style={{ flex:1 }}>
-                    <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:4 }}>
+            <div key={s.key} className="surface-card overflow-hidden">
+              <div className="p-5 md:p-6">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                  <div className="flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <CheckCircle2 size={16} color={s.color} />
-                      <h3 style={{ fontSize:15, fontWeight:600, color:"white" }}>{s.name}</h3>
-                      <span style={{ fontSize:11, color:"#64748b" }}>— {s.desc}</span>
+                      <h3 className="text-base font-semibold text-white">{s.name}</h3>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                        {s.eligibilityRule}
+                      </span>
                     </div>
-                    <div style={{ fontSize:12, color:"#94a3b8", marginBottom:12 }}>
-                      {loading ? "Loading..." : `${s.enrolled.toLocaleString()} enrolled of ${s.eligible.toLocaleString()} eligible`}
+                    <p className="text-xs text-slate-400">{s.desc}</p>
+                    <div className="text-xs text-slate-300 tabular-nums">
+                      {s.enrolled.toLocaleString()} enrolled of {s.eligible.toLocaleString()} eligible
                     </div>
-                    <div style={{ height:8, borderRadius:4, background:"rgba(71,85,105,0.4)", maxWidth:500 }}>
-                      <div style={{ height:8, borderRadius:4, width:`${s.pct}%`, background:`linear-gradient(90deg,${s.color}88,${s.color})`, transition:"width 0.8s" }} />
+                    <div className="h-2 rounded-full bg-slate-800 max-w-lg overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-700"
+                        style={{
+                          width: `${s.pct}%`,
+                          background: `linear-gradient(90deg, ${s.color}88, ${s.color})`,
+                        }}
+                      />
                     </div>
                   </div>
-                  <div style={{ textAlign:"right" as const, flexShrink:0 }}>
-                    <div style={{ fontSize:34, fontWeight:800, color:s.color }}>{s.pct}%</div>
-                    <div style={{ fontSize:11, color:"#64748b" }}>coverage</div>
-                    <span style={{ fontSize:11, padding:"3px 10px", borderRadius:999, fontWeight:500, color:s.badge.color, background:s.badge.bg }}>{s.badge.text}</span>
+
+                  <div className="sm:text-right shrink-0">
+                    <div className="text-3xl font-extrabold tabular-nums" style={{ color: s.color }}>
+                      {s.pct}%
+                    </div>
+                    <div className="text-[11px] text-slate-500 mb-1">eligible coverage</div>
+                    <span
+                      className="text-[11px] px-2.5 py-0.5 rounded-full font-semibold"
+                      style={{ color: s.badge.color, background: s.badge.bg }}
+                    >
+                      {s.badge.text}
+                    </span>
                   </div>
                 </div>
 
-                <div style={{ marginTop:16, paddingTop:16, borderTop:"1px solid rgba(148,163,184,0.07)", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
-                  <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-                    <AlertCircle size={14} color="#f87171" />
-                    <span style={{ fontSize:13, color:"#f87171", fontWeight:500 }}>{loading?"...":s.unenrolled.toLocaleString()} children not enrolled</span>
-                    <span style={{ fontSize:11, color:"#64748b" }}>— need outreach</span>
+                <div className="mt-4 pt-4 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs text-red-400 font-medium tabular-nums">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{s.unenrolled.toLocaleString()} eligible children unenrolled</span>
                   </div>
-                  <button onClick={() => setActiveScheme(isOpen ? null : s.key)}
-                    style={{ display:"flex", alignItems:"center", gap:6, fontSize:12, fontWeight:500, color:"#14b8a6", background:"rgba(20,184,166,0.08)", border:"1px solid rgba(20,184,166,0.2)", borderRadius:8, padding:"6px 14px", cursor:"pointer" }}>
-                    {isOpen ? "Hide list" : "View unenrolled list"}
-                    <ChevronDown size={14} style={{ transform:isOpen?"rotate(180deg)":"none", transition:"transform 0.2s" }} />
+                  <button
+                    type="button"
+                    onClick={() => setActiveScheme(isOpen ? null : s.key)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-300 bg-teal-500/10 border border-teal-500/25 rounded-lg px-3.5 py-1.5 hover:bg-teal-500/20"
+                  >
+                    {isOpen ? "Hide Outreach Queue" : "Open Outreach Queue"}
+                    <ChevronDown
+                      size={14}
+                      className={`transition-transform ${isOpen ? "rotate-180" : ""}`}
+                    />
                   </button>
                 </div>
               </div>
 
-              {/* Unenrolled children panel */}
               {isOpen && (
-                <div style={{ borderTop:"1px solid rgba(148,163,184,0.08)", background:"rgba(15,23,42,0.5)" }}>
-                  <div style={{ padding:"14px 24px", display:"flex", gap:10, flexWrap:"wrap" as const, borderBottom:"1px solid rgba(148,163,184,0.06)", alignItems:"center" }}>
-                    <div style={{ position:"relative" as const, flex:1, minWidth:180 }}>
-                      <Search size={13} style={{ position:"absolute", left:9, top:"50%", transform:"translateY(-50%)", color:"#64748b" }} />
-                      <input placeholder="Search by Child ID..." value={search}
-                        onChange={e => setSearch(e.target.value)}
-                        style={{ ...S, width:"100%", paddingLeft:28 }} />
+                <div className="border-t border-slate-800 bg-slate-950/60">
+                  <div className="px-5 py-3 flex flex-wrap items-center gap-2.5 border-b border-slate-800/80">
+                    <div className="relative flex-1 min-w-[180px]">
+                      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Filter Child ID..."
+                        className="input-field w-full rounded-lg pl-8 pr-3 py-1.5 text-xs"
+                      />
                     </div>
-                    <select value={distFilter} onChange={e => setDistFilter(e.target.value)} style={S}>
-                      <option>All</option>
-                      {DISTRICTS.map(d => <option key={d}>{d}</option>)}
+                    <select
+                      value={localDist}
+                      onChange={(e) => setLocalDist(e.target.value)}
+                      className="input-field rounded-lg px-3 py-1.5 text-xs"
+                    >
+                      <option value="UseGlobal">Global ({district})</option>
+                      <option value="All">All Districts</option>
+                      {districts.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
                     </select>
-                    <select value={riskFilter} onChange={e => setRiskFilter(e.target.value)} style={S}>
-                      <option>All</option>
-                      <option>High</option><option>Medium</option><option>Low</option>
+                    <select
+                      value={riskFilter}
+                      onChange={(e) => setRiskFilter(e.target.value)}
+                      className="input-field rounded-lg px-3 py-1.5 text-xs"
+                    >
+                      <option value="All">All Risks</option>
+                      <option value="High">High Risk</option>
+                      <option value="Medium">Medium Risk</option>
+                      <option value="Low">Low Risk</option>
                     </select>
-                    <span style={{ fontSize:12, color:"#64748b" }}>{filtered.length.toLocaleString()} shown</span>
+                    <button
+                      type="button"
+                      onClick={exportOutreachCSV}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Outreach CSV
+                    </button>
+                    <span className="text-xs text-slate-400 tabular-nums ml-auto">
+                      {queueTotal.toLocaleString()} matching
+                    </span>
                   </div>
-                  <div style={{ overflowX:"auto" as const, maxHeight:"400px", overflowY:"auto" as const }}>
-                    <table style={{ width:"100%", borderCollapse:"collapse" as const, fontSize:13 }}>
-                      <thead style={{ position:"sticky" as const, top:0, background:"rgba(15,23,42,0.98)" }}>
-                        <tr style={{ borderBottom:"1px solid rgba(148,163,184,0.08)" }}>
-                          {["Child ID","Age","Gender","District","Risk Level","Vaccination","Breastfed"].map(h => (
-                            <th key={h} style={{ padding:"10px 16px", textAlign:"left" as const, fontSize:10, fontWeight:600, color:"#475569", textTransform:"uppercase" as const, letterSpacing:"0.04em", whiteSpace:"nowrap" as const }}>{h}</th>
-                          ))}
+
+                  <div className="overflow-x-auto max-h-96 overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="sticky top-0 bg-slate-950/95 border-b border-slate-800 text-[10px] uppercase tracking-wider text-slate-500">
+                        <tr>
+                          <th className="py-2.5 px-4">Child ID</th>
+                          <th className="py-2.5 px-4">Age / Sex</th>
+                          <th className="py-2.5 px-4">District</th>
+                          <th className="py-2.5 px-4">Risk</th>
+                          <th className="py-2.5 px-4">Vaccination</th>
+                          <th className="py-2.5 px-4 text-right">Action</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {filtered.slice(0,50).map(c => {
-                          const rc = RISK_COLOR(c.risk_label);
-                          return (
-                            <tr key={c.child_id} className="table-row-hover" style={{ borderBottom:"1px solid rgba(148,163,184,0.04)" }}>
-                              <td style={{ padding:"9px 16px", fontFamily:"monospace", fontSize:11, color:"#64748b" }}>{c.child_id}</td>
-                              <td style={{ padding:"9px 16px", color:"#94a3b8" }}>{c.age_months}m</td>
-                              <td style={{ padding:"9px 16px", color:"#94a3b8" }}>{c.gender}</td>
-                              <td style={{ padding:"9px 16px", color:"#94a3b8" }}>{c.district}</td>
-                              <td style={{ padding:"9px 16px" }}>
-                                <span style={{ fontSize:11, padding:"2px 8px", borderRadius:999, fontWeight:500, color:rc.color, background:rc.bg }}>{c.risk_label}</span>
+                        {queueLoading ? (
+                          <tr>
+                            <td colSpan={6} className="py-10 text-center text-slate-500">
+                              Loading outreach queue...
+                            </td>
+                          </tr>
+                        ) : unenrolledList.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="py-10 text-center text-slate-500">
+                              No unenrolled children match the current filters.
+                            </td>
+                          </tr>
+                        ) : (
+                          unenrolledList.map((c: any) => (
+                            <tr
+                              key={c.child_id}
+                              className="table-row-hover border-b border-slate-800/40"
+                            >
+                              <td className="py-2.5 px-4 font-mono">
+                                <button
+                                  type="button"
+                                  onClick={() => openChildDrawer(c)}
+                                  className="text-teal-300 hover:underline font-semibold"
+                                >
+                                  {c.child_id}
+                                </button>
                               </td>
-                              <td style={{ padding:"9px 16px", fontSize:12, color: c.vaccination_status==="Complete"?"#34d399":"#f87171" }}>{c.vaccination_status}</td>
-                              <td style={{ padding:"9px 16px", fontSize:12, color: c.breastfeeding==="Yes"?"#34d399":"#f87171" }}>{c.breastfeeding}</td>
+                              <td className="py-2.5 px-4 text-slate-300 tabular-nums">
+                                {c.age_months}m · {c.gender}
+                              </td>
+                              <td className="py-2.5 px-4 text-slate-300">{c.district}</td>
+                              <td className="py-2.5 px-4">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${RISK_STYLE(
+                                    c.risk_label
+                                  )}`}
+                                >
+                                  {c.risk_label}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-4 text-slate-400">
+                                {c.vaccination_status || "None"}
+                              </td>
+                              <td className="py-2.5 px-4 text-right">
+                                <button
+                                  type="button"
+                                  disabled={busyId === c.child_id}
+                                  onClick={() => handleQuickEnroll(c)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 font-semibold disabled:opacity-50"
+                                >
+                                  <PlusCircle className="w-3.5 h-3.5" />
+                                  {busyId === c.child_id ? "Saving..." : "Enroll"}
+                                </button>
+                              </td>
                             </tr>
-                          );
-                        })}
-                        {filtered.length === 0 && (
-                          <tr><td colSpan={7} style={{ padding:32, textAlign:"center" as const, color:"#475569" }}>No children match the filters.</td></tr>
+                          ))
                         )}
                       </tbody>
                     </table>
-                    {filtered.length > 50 && (
-                      <div style={{ padding:"10px 24px", fontSize:12, color:"#475569", borderTop:"1px solid rgba(148,163,184,0.06)" }}>
-                        Showing 50 of {filtered.length.toLocaleString()} — use filters to narrow down
-                      </div>
-                    )}
                   </div>
                 </div>
               )}
             </div>
           );
         })}
-      </div>
-
-      {/* Alert */}
-      <div className="glass" style={{ borderRadius:16, padding:20, display:"flex", alignItems:"flex-start", gap:12, border:"1px solid rgba(248,113,113,0.2)", background:"rgba(248,113,113,0.04)" }}>
-        <AlertCircle size={16} color="#f87171" style={{ flexShrink:0, marginTop:2 }} />
-        <p style={{ fontSize:13, color:"#cbd5e1" }}>
-          <strong style={{ color:"#f87171" }}>{loading?"...":totalUnenrolled.toLocaleString()} eligible children</strong> remain unenrolled in all 3 welfare schemes.
-          Door-to-door outreach and Anganwadi registration drives recommended across all 10 districts.
-        </p>
       </div>
     </div>
   );

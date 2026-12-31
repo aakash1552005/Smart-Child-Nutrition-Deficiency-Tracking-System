@@ -1,137 +1,313 @@
 "use client";
-import { useEffect, useState } from "react";
-import { Brain, TrendingUp, AlertTriangle, CheckCircle2, Activity, Zap } from "lucide-react";
-import { getInsights } from "@/lib/ml-api";
 
-const MONTHS = ["Jul","Aug","Sep","Oct","Nov","Dec"];
+import { useQuery } from "@tanstack/react-query";
+import { Brain, TrendingUp, AlertTriangle, Activity, CheckCircle2, Layers } from "lucide-react";
+import { getInsights } from "@/lib/ml-api";
+import { fetchDeficiencyMatrix, fetchOverviewMetrics, fetchSchemeCoverage } from "@/lib/supabase-data";
+import { useDashboardContext } from "@/components/dashboard/DashboardContext";
+import { DEFICIENCIES } from "@/lib/constants";
+import { DashboardSkeleton, ErrorBanner } from "@/components/dashboard/Skeletons";
 
 export default function InsightsPage() {
-  const [data, setData]     = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError]   = useState(false);
+  const { district, ageBand } = useDashboardContext();
 
-  useEffect(() => {
-    getInsights()
-      .then((d) => { setData(d); setLoading(false); })
-      .catch(() => { setError(true); setLoading(false); });
-  }, []);
+  const {
+    data: ml,
+    isLoading: mlLoading,
+    isError: mlError,
+    error: mlErrObj,
+    refetch: refetchMl,
+  } = useQuery({
+    queryKey: ["ml-insights"],
+    queryFn: getInsights,
+    retry: 0,
+  });
 
-  const acc = data?.model_accuracy;
-  const shap = data?.shap_top_features ?? [];
+  const { data: overview } = useQuery({
+    queryKey: ["overview", district, ageBand],
+    queryFn: () => fetchOverviewMetrics(district, ageBand),
+  });
+
+  const { data: defMatrix } = useQuery({
+    queryKey: ["deficiency-matrix", district, ageBand],
+    queryFn: () => fetchDeficiencyMatrix(district, ageBand),
+  });
+
+  const { data: schemes } = useQuery({
+    queryKey: ["schemes", district],
+    queryFn: () => fetchSchemeCoverage(district),
+  });
+
+  if (mlLoading) return <DashboardSkeleton />;
+
+  const acc = ml?.model_accuracy;
+  const det = ml?.detector_details ?? {};
+  const shap = ml?.shap_top_features ?? [];
+  const maxShap = Math.max(...shap.map((s: any) => Number(s.importance || 0)), 0.01);
+
+  const summary = overview?.summary;
+  const topDistricts = (overview?.districts ?? []).slice(0, 3);
+  const totalChildren = summary?.total ?? 0;
+
+  const topDef = DEFICIENCIES.map((d) => ({
+    label: d.label,
+    count: Number(defMatrix?.counts?.[d.key] ?? 0),
+  })).sort((a, b) => b.count - a.count)[0];
+
+  const modelRows = [
+    {
+      key: "risk_classifier",
+      label: "Risk Ensemble (XGBoost + LightGBM + RF)",
+      val: acc?.risk_classifier,
+      sub: `Macro-F1: ${ml?.risk_metrics?.macro_f1 ?? "—"}% · ROC-AUC: ${ml?.risk_metrics?.roc_auc ?? "—"}%`,
+      color: "#14b8a6",
+    },
+    {
+      key: "stunting_detector",
+      label: "Stunting Detector (WHO HAZ)",
+      val: acc?.stunting_detector,
+      sub: det.stunting_detector ? `F1: ${det.stunting_detector.f1}% · AUC: ${det.stunting_detector.roc_auc}%` : "",
+      color: "#ef4444",
+    },
+    {
+      key: "wasting_detector",
+      label: "Wasting Detector (WHO WHZ)",
+      val: acc?.wasting_detector,
+      sub: det.wasting_detector ? `F1: ${det.wasting_detector.f1}% · AUC: ${det.wasting_detector.roc_auc}%` : "",
+      color: "#f97316",
+    },
+    {
+      key: "underweight_detector",
+      label: "Underweight Detector (WHO WAZ)",
+      val: acc?.underweight_detector,
+      sub: det.underweight_detector ? `F1: ${det.underweight_detector.f1}% · AUC: ${det.underweight_detector.roc_auc}%` : "",
+      color: "#3b82f6",
+    },
+    {
+      key: "protein_detector",
+      label: "Protein Deficiency Screener",
+      val: acc?.protein_detector,
+      sub: det.protein_detector ? `F1: ${det.protein_detector.f1}% · AUC: ${det.protein_detector.roc_auc}%` : "",
+      color: "#f59e0b",
+    },
+    {
+      key: "zinc_detector",
+      label: "Zinc Deficiency Screener",
+      val: acc?.zinc_detector,
+      sub: det.zinc_detector ? `F1: ${det.zinc_detector.f1}% · AUC: ${det.zinc_detector.roc_auc}%` : "",
+      color: "#60a5fa",
+    },
+    {
+      key: "vitamin_a_detector",
+      label: "Vitamin A Deficiency Screener",
+      val: acc?.vitamin_a_detector,
+      sub: det.vitamin_a_detector ? `F1: ${det.vitamin_a_detector.f1}% · AUC: ${det.vitamin_a_detector.roc_auc}%` : "",
+      color: "#ec4899",
+    },
+    {
+      key: "iron_detector",
+      label: "Iron Deficiency Screener",
+      val: acc?.iron_detector,
+      sub: det.iron_detector ? `F1: ${det.iron_detector.f1}% · AUC: ${det.iron_detector.roc_auc}%` : "",
+      color: "#8b5cf6",
+    },
+  ];
+
+  const dynamicNarratives = [
+    {
+      title: "Highest High-Risk District Burden",
+      color: "#ef4444",
+      icon: AlertTriangle,
+      desc: topDistricts.length
+        ? `${summary?.high ?? 0} High-Risk cases across ${totalChildren.toLocaleString()} records. Top priority districts: ${topDistricts
+            .map((d) => `${d.district} (${d.high})`)
+            .join(", ")}.`
+        : "No high-risk concentration data available for the active filter.",
+    },
+    {
+      title: "Most Prevalent Clinical Condition",
+      color: "#ec4899",
+      icon: Activity,
+      desc: topDef
+        ? `${topDef.label} is currently the #1 condition (${topDef.count.toLocaleString()} affected children, ${
+            totalChildren ? ((topDef.count / totalChildren) * 100).toFixed(1) : 0
+          }% prevalence). ${defMatrix?.totals?.three_plus_def ?? 0} children show 3+ concurrent deficiencies.`
+        : "Awaiting live deficiency matrix.",
+    },
+    {
+      title: "Live Welfare Scheme Coverage Gap",
+      color: "#f59e0b",
+      icon: Layers,
+      desc: schemes
+        ? `${schemes.unenrolled_all.toLocaleString()} of ${schemes.total.toLocaleString()} children (${
+            schemes.total ? ((schemes.unenrolled_all / schemes.total) * 100).toFixed(1) : 0
+          }%) are currently unenrolled in POSHAN, ICDS, and Mid-Day Meal combined.`
+        : "Awaiting live scheme coverage RPC.",
+    },
+    {
+      title: "Top Global TreeSHAP Risk Driver",
+      color: "#14b8a6",
+      icon: Brain,
+      desc: shap[0]
+        ? `Holdout TreeSHAP analysis ranks "${String(shap[0].feature).replace(/_/g, " ")}" as the #1 driver (mean |SHAP| ${shap[0].importance}), followed by "${String(
+            shap[1]?.feature ?? "income"
+          ).replace(/_/g, " ")}".`
+        : "Evaluating global SHAP attribution.",
+    },
+  ];
 
   return (
-    <div style={{ padding:24 }}>
-      <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:4 }}>
-        <h1 style={{ fontSize:24, fontWeight:700, color:"white" }}>AI Insights</h1>
-        {!loading && !error && (
-          <span style={{ fontSize:11, padding:"3px 10px", borderRadius:999, background:"rgba(52,211,153,0.1)", color:"#34d399", border:"1px solid rgba(52,211,153,0.2)", fontWeight:500 }}>
-            🟢 Live ML API
+    <div className="p-4 md:p-6 space-y-6 animate-fade-in">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-white">AI Insights &amp; Model Telemetry</h1>
+          <p className="text-xs text-slate-400 mt-1">
+            Calibrated holdout evaluation ({ml?.holdout_rows ?? 1000} unseen test records) + live Supabase synthesis
+          </p>
+        </div>
+        {!mlError && ml ? (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
+            <CheckCircle2 className="w-3.5 h-3.5" /> FastAPI Telemetry Live
           </span>
-        )}
+        ) : null}
       </div>
-      <p style={{ fontSize:13, color:"#94a3b8", marginBottom:24 }}>Real-time predictions from trained XGBoost + LightGBM + RandomForest ensemble</p>
 
-      {loading && (
-        <div className="glass" style={{ borderRadius:16, padding:40, textAlign:"center" as const }}>
-          <div style={{ fontSize:13, color:"#64748b" }}>Connecting to ML API at cnit-ml-backend.onrender.com...</div>
-          <div style={{ fontSize:11, color:"#475569", marginTop:8 }}>Free tier may take 30–60s to wake up</div>
-        </div>
+      {mlError && (
+        <ErrorBanner
+          title="ML Engine Waking / Unreachable"
+          message={(mlErrObj as Error)?.message || "Could not reach /insights on Render."}
+          onRetry={() => refetchMl()}
+        />
       )}
 
-      {error && (
-        <div className="glass" style={{ borderRadius:16, padding:20, border:"1px solid rgba(248,113,113,0.2)", marginBottom:20 }}>
-          <div style={{ display:"flex", alignItems:"center", gap:8, color:"#f87171", fontSize:13 }}>
-            <AlertTriangle size={16} /> ML API is warming up — showing cached results
-          </div>
-        </div>
-      )}
-
-      {/* Model accuracy cards */}
-      <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:16, marginBottom:20 }}>
+      {/* Top KPIs */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {[
-          { label:"Models Active", value: data?.models_active ?? 6, icon:Brain, color:"#14b8a6", sub:"RF · XGB · LightGBM + 3 deficiency" },
-          { label:"Risk Classifier", value: acc ? `${acc.risk_classifier}%` : "96.6%", icon:Activity, color:"#60a5fa", sub:"Weighted avg F1 score" },
-          { label:"Avg Accuracy", value: acc ? `${acc.average}%` : "90.3%", icon:TrendingUp, color:"#c084fc", sub:"Across all 6 models" },
-        ].map(({ label, value, icon:Icon, color, sub }) => (
-          <div key={label} className="glass" style={{ borderRadius:16, padding:20 }}>
-            <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:12 }}>
-              <div style={{ width:36, height:36, borderRadius:10, background:`${color}20`, display:"flex", alignItems:"center", justifyContent:"center" }}>
-                <Icon size={18} color={color} />
+          {
+            label: "Active Models",
+            value: ml?.models_active ?? 8,
+            icon: Brain,
+            color: "#14b8a6",
+            sub: "Calibrated XGB+LGBM+RF + 7 Detectors",
+          },
+          {
+            label: "Risk Ensemble Accuracy",
+            value: acc?.risk_classifier ? `${acc.risk_classifier}%` : "—",
+            icon: Activity,
+            color: "#60a5fa",
+            sub: `Weighted F1: ${ml?.risk_metrics?.weighted_f1 ?? "—"}%`,
+          },
+          {
+            label: "Mean Suite Accuracy",
+            value: acc?.average ? `${acc.average}%` : "—",
+            icon: TrendingUp,
+            color: "#c084fc",
+            sub: "Across all 8 trained models",
+          },
+        ].map(({ label, value, icon: Icon, color, sub }) => (
+          <div key={label} className="surface-card p-5 space-y-2">
+            <div className="flex items-center gap-2.5">
+              <div
+                className="w-9 h-9 rounded-lg flex items-center justify-center"
+                style={{ background: `${color}20` }}
+              >
+                <Icon size={17} color={color} />
               </div>
-              <div style={{ fontSize:11, color:"#64748b", fontWeight:500 }}>{label}</div>
+              <span className="text-xs text-slate-400 font-medium">{label}</span>
             </div>
-            <div style={{ fontSize:28, fontWeight:800, color }}>{value}</div>
-            <div style={{ fontSize:11, color:"#64748b", marginTop:4 }}>{sub}</div>
+            <div className="text-3xl font-extrabold tabular-nums" style={{ color }}>
+              {value}
+            </div>
+            <div className="text-[11px] text-slate-400">{sub}</div>
           </div>
         ))}
       </div>
 
-      {/* Per-model accuracy */}
-      <div className="glass" style={{ borderRadius:16, padding:24, marginBottom:20 }}>
-        <h3 style={{ fontSize:14, fontWeight:600, color:"white", marginBottom:16 }}>Model Accuracy Breakdown</h3>
-        <div style={{ display:"flex", flexDirection:"column" as const, gap:12 }}>
-          {[
-            { label:"Risk Classifier (XGB+LGBM+RF Ensemble)", value: acc?.risk_classifier ?? 96.6, color:"#14b8a6" },
-            { label:"Wasting Detector", value: acc?.wasting_detector ?? 92.9, color:"#f59e0b" },
-            { label:"Vitamin A Deficiency Detector", value: acc?.vitamin_a_detector ?? 88.7, color:"#ec4899" },
-            { label:"Iron Deficiency Detector", value: acc?.iron_detector ?? 88.8, color:"#8b5cf6" },
-            { label:"Stunting Detector", value: acc?.stunting_detector ?? 87.4, color:"#ef4444" },
-            { label:"Underweight Detector", value: acc?.underweight_detector ?? 87.3, color:"#3b82f6" },
-          ].map(({ label, value, color }) => (
-            <div key={label}>
-              <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
-                <span style={{ fontSize:12, color:"#94a3b8" }}>{label}</span>
-                <span style={{ fontSize:12, fontWeight:700, color }}>{value}%</span>
+      {/* All 8 Models Transparency Breakdown */}
+      <div className="surface-card p-5 space-y-4">
+        <div>
+          <h3 className="text-sm font-semibold text-white">
+            Full 8-Model Holdout Evaluation Breakdown
+          </h3>
+          <p className="text-xs text-slate-400">
+            Includes Accuracy, F1, and ROC-AUC on unseen test split (anthropometry vs blood-screened micronutrients)
+          </p>
+        </div>
+        <div className="space-y-3">
+          {modelRows.map((m) => (
+            <div key={m.key}>
+              <div className="flex flex-wrap justify-between items-center gap-2 text-xs mb-1">
+                <span className="text-slate-200 font-medium">{m.label}</span>
+                <div className="flex items-center gap-3">
+                  {m.sub && <span className="text-[11px] text-slate-400 font-mono">{m.sub}</span>}
+                  <span className="font-bold tabular-nums" style={{ color: m.color }}>
+                    {typeof m.val === "number" ? `${m.val}%` : "—"}
+                  </span>
+                </div>
               </div>
-              <div style={{ height:6, borderRadius:3, background:"rgba(71,85,105,0.4)" }}>
-                <div style={{ height:6, borderRadius:3, background:color, width:`${value}%`, transition:"width 1s ease" }} />
+              <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-700"
+                  style={{ width: `${m.val ?? 0}%`, background: m.color }}
+                />
               </div>
             </div>
           ))}
         </div>
       </div>
 
-      {/* SHAP features */}
+      {/* Global TreeSHAP Features */}
       {shap.length > 0 && (
-        <div className="glass" style={{ borderRadius:16, padding:24, marginBottom:20 }}>
-          <h3 style={{ fontSize:14, fontWeight:600, color:"white", marginBottom:4 }}>Top Predictive Features (SHAP Analysis)</h3>
-          <p style={{ fontSize:12, color:"#64748b", marginBottom:16 }}>Features with highest impact on risk prediction</p>
-          <div style={{ display:"flex", flexDirection:"column" as const, gap:12 }}>
-            {shap.map((f: any, i: number) => {
-              const maxImp = Math.max(...shap.map((x:any) => x.importance));
-              const pct = Math.min((f.importance / maxImp) * 100, 100);
-              return (
-                <div key={f.feature}>
-                  <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:6 }}>
-                    <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-                      <span style={{ fontSize:11, fontWeight:700, color:"#475569", minWidth:22 }}>#{i+1}</span>
-                      <span style={{ fontSize:12, color:"#94a3b8", textTransform:"capitalize" as const }}>{f.feature.replace(/_/g," ")}</span>
-                    </div>
-                    <span style={{ fontSize:12, fontFamily:"monospace", color:"#14b8a6", fontWeight:600 }}>{f.importance}</span>
-                  </div>
-                  <div style={{ width:"100%", height:8, borderRadius:4, background:"rgba(71,85,105,0.3)", overflow:"hidden" }}>
-                    <div style={{ height:8, borderRadius:4, background:"linear-gradient(90deg,#0d9488,#14b8a6)", width:`${pct}%`, transition:"width 0.6s ease" }} />
-                  </div>
+        <div className="surface-card p-5 space-y-4">
+          <div>
+            <h3 className="text-sm font-semibold text-white">
+              Global Feature Attribution (TreeSHAP Mean |Impact|)
+            </h3>
+            <p className="text-xs text-slate-400">
+              Computed across 1,000 unseen holdout samples by XGBoost TreeSHAP
+            </p>
+          </div>
+          <div className="space-y-2.5">
+            {shap.map((f: any, idx: number) => (
+              <div key={f.feature}>
+                <div className="flex justify-between items-center text-xs mb-1">
+                  <span className="text-slate-300 capitalize">
+                    <span className="font-mono text-slate-500 mr-2">#{idx + 1}</span>
+                    {String(f.feature).replace(/_/g, " ")}
+                  </span>
+                  <span className="font-mono font-semibold text-teal-300 tabular-nums">
+                    {f.importance}
+                  </span>
                 </div>
-              );
-            })}
+                <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-teal-600 to-teal-400"
+                    style={{ width: `${Math.min(100, (f.importance / maxShap) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
 
-      {/* Key insights */}
-      <div style={{ display:"flex", flexDirection:"column" as const, gap:12 }}>
-        {[
-          { icon:"🔴", title:"High-Risk Concentration in North Karnataka", color:"#ef4444", desc:"66 children classified as severe risk are concentrated in Kalaburagi (22), Raichur (18), and Vijayapura (14). Immediate field intervention teams should be deployed." },
-          { icon:"📉", title:"Malnutrition Rate Declining", color:"#34d399", desc:"Overall malnutrition prevalence has dropped 4.7% over the past 6 months, driven by POSHAN Abhiyaan scale-up. Iron deficiency shows the fastest improvement at -2.1% MoM." },
-          { icon:"⚠️", title:"Scheme Gap: 34.3% of Children Unenrolled", color:"#f59e0b", desc:"1,715 eligible children remain unenrolled in any welfare scheme. Highest gaps in Ballari (42%) and Shivamogga (39%). Door-to-door outreach recommended." },
-          { icon:"🧠", title:"Mother Education Most Predictive Feature", color:"#c084fc", desc:"SHAP analysis shows maternal education level as the single strongest predictor of child nutrition outcome (importance: 0.31), exceeding income level (0.24) and district (0.19)." },
-        ].map(({ icon, title, color, desc }) => (
-          <div key={title} className="glass" style={{ borderRadius:16, padding:20, display:"flex", gap:14, borderLeft:`3px solid ${color}` }}>
-            <span style={{ fontSize:20, flexShrink:0 }}>{icon}</span>
+      {/* Live Computed Intelligence Narrative Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {dynamicNarratives.map(({ title, color, icon: Icon, desc }) => (
+          <div
+            key={title}
+            className="surface-card p-5 flex items-start gap-3.5"
+            style={{ borderLeft: `3px solid ${color}` }}
+          >
+            <div
+              className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+              style={{ background: `${color}1f` }}
+            >
+              <Icon size={17} color={color} />
+            </div>
             <div>
-              <div style={{ fontSize:13, fontWeight:600, color:"white", marginBottom:4 }}>{title}</div>
-              <div style={{ fontSize:12, color:"#94a3b8", lineHeight:1.6 }}>{desc}</div>
+              <h4 className="text-sm font-semibold text-white mb-1">{title}</h4>
+              <p className="text-xs text-slate-400 leading-relaxed">{desc}</p>
             </div>
           </div>
         ))}

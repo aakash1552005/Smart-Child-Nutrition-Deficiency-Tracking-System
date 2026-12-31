@@ -1,16 +1,20 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { Providers } from "@/app/providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Karnataka CNIT Portal",
-  description: "Smart Public Nutrition Deficiency Tracking System",
+  title: "Karnataka CNIT Portal · Clinical Nutrition Intelligence",
+  description:
+    "Smart Public Nutrition Deficiency Tracking System — WHO LMS anthropometry, calibrated risk prediction, and district intervention command center.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body className="antialiased selection:bg-teal-500/30 selection:text-teal-100">
+        <Providers>{children}</Providers>
+      </body>
     </html>
   );
 }

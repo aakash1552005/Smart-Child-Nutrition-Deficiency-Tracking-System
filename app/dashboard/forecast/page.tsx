@@ -1,290 +1,435 @@
 "use client";
-import { useEffect, useState } from "react";
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, AreaChart, Area } from "recharts";
-import { TrendingDown, AlertTriangle, Search, ChevronDown, ChevronUp } from "lucide-react";
-import { createClient } from "@/lib/supabase";
-import { getForecast } from "@/lib/ml-api";
 
-const MONTHS = ["Jul","Aug","Sep","Oct","Nov","Dec"];
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  AreaChart,
+  Area,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  Legend,
+} from "recharts";
+import { TrendingDown, AlertTriangle, Search, Sliders } from "lucide-react";
+import { fetchChildRecords, fetchOverviewMetrics } from "@/lib/supabase-data";
+import { getForecast, simulateForecast } from "@/lib/ml-api";
+import { DEFICIENCIES, isTruthyFlag } from "@/lib/constants";
+import { useDashboardContext } from "@/components/dashboard/DashboardContext";
+import { DashboardSkeleton } from "@/components/dashboard/Skeletons";
 
-const TT = ({ active, payload, label }: any) => {
+const PAGE_SIZE = 50;
+
+const ChartTooltip = ({ active, payload, label }: any) => {
   if (!active || !payload?.length) return null;
   return (
-    <div style={{ background:"#0f172a", border:"1px solid rgba(148,163,184,0.15)", borderRadius:10, padding:"10px 14px", fontSize:12 }}>
-      <div style={{ color:"white", fontWeight:600, marginBottom:6 }}>{label}</div>
+    <div className="rounded-xl bg-slate-950/95 border border-slate-700/80 px-3.5 py-2.5 text-xs shadow-xl">
+      <div className="font-semibold text-white mb-1">{label}</div>
       {payload.map((p: any) => (
-        <div key={p.name} style={{ display:"flex", alignItems:"center", gap:6, marginBottom:2 }}>
-          <div style={{ width:8, height:8, borderRadius:"50%", background:p.color }} />
-          <span style={{ color:"#94a3b8" }}>{p.name}:</span>
-          <span style={{ color:"white", fontWeight:500 }}>{p.value}</span>
+        <div key={p.name} className="flex items-center gap-2 tabular-nums">
+          <span className="w-2 h-2 rounded-full" style={{ background: p.color }} />
+          <span className="text-slate-400">{p.name}:</span>
+          <span className="text-white font-semibold">{p.value}</span>
         </div>
       ))}
     </div>
   );
 };
 
-const RISK_COLOR = (r: string) =>
-  r?.toLowerCase().includes("high")   ? { color:"#ef4444", bg:"rgba(239,68,68,0.1)" }
-  : r?.toLowerCase().includes("medium") ? { color:"#f59e0b", bg:"rgba(245,158,11,0.1)" }
-  : { color:"#14b8a6", bg:"rgba(20,184,166,0.1)" };
-
 export default function ForecastPage() {
-  const [forecast, setForecast]     = useState<any[]>([]);
-  const [highRisk, setHighRisk]     = useState<any[]>([]);
-  const [medRisk, setMedRisk]       = useState<any[]>([]);
-  const [loading, setLoading]       = useState(true);
-  const [tab, setTab]               = useState<"high"|"medium">("high");
-  const [search, setSearch]         = useState("");
-  const [distFilter, setDistFilter] = useState("All");
-  const [expanded, setExpanded]     = useState<string|null>(null);
-  const [apiConf, setApiConf]       = useState(89);
+  const { district, ageBand, districts, openChildDrawer } = useDashboardContext();
+  const [tab, setTab] = useState<"High" | "Medium">("High");
+  const [localDist, setLocalDist] = useState("UseGlobal");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
 
-  const DISTRICTS = ["All","Bengaluru Urban","Mysuru","Kalaburagi","Belagavi","Tumakuru","Shivamogga","Dharwad","Ballari","Raichur","Vijayapura"];
+  const [poshanBoost, setPoshanBoost] = useState(20);
+  const [ironBoost, setIronBoost] = useState(15);
 
-  useEffect(() => {
-    async function load() {
-      const supabase = createClient();
+  const effectiveDist = localDist === "UseGlobal" ? district : localDist;
 
-      // Fetch forecast from ML API
-      try {
-        const fc = await getForecast();
-        if (fc.forecast) {
-          setForecast(fc.forecast);
-          setApiConf(fc.confidence ?? 89);
-        }
-      } catch {
-        // Fallback forecast
-        setForecast(MONTHS.map((m,i) => ({ month:m, high_predicted:46-i*2, medium_predicted:667-i*11 })));
-      }
+  const { data: overview, isLoading: overLoading } = useQuery({
+    queryKey: ["overview", effectiveDist, ageBand],
+    queryFn: () => fetchOverviewMetrics(effectiveDist, ageBand),
+  });
 
-      try {
-        // Fetch high & medium risk children from Supabase
-        const [{ data: highData }, { data: medData }] = await Promise.all([
-          supabase
-            .from("child_records")
-            .select("child_id,age_months,gender,district,risk_label,iron_deficiency,vitamin_a_deficiency,protein_deficiency,zinc_deficiency,stunting,wasting,underweight,vaccination_status,poshan_abhiyaan")
-            .or("risk_label.eq.High Risk,risk_label.eq.High,risk_label.ilike.%high%")
-            .limit(200),
-          supabase
-            .from("child_records")
-            .select("child_id,age_months,gender,district,risk_label,iron_deficiency,vitamin_a_deficiency,protein_deficiency,zinc_deficiency,stunting,wasting,underweight,vaccination_status,poshan_abhiyaan")
-            .or("risk_label.eq.Medium Risk,risk_label.eq.Medium,risk_label.ilike.%medium%")
-            .limit(200),
-        ]);
-        setHighRisk(highData ?? []);
-        setMedRisk(medData ?? []);
-      } catch {
-        setHighRisk([]);
-        setMedRisk([]);
-      }
-      setLoading(false);
-    }
-    load();
-  }, []);
+  const currentHigh = overview?.summary?.high ?? 66;
+  const currentMed = overview?.summary?.medium ?? 721;
 
-  // Compute deficiency score for each child
-  function defScore(r: any) {
-    const keys = ["iron_deficiency","vitamin_a_deficiency","protein_deficiency","zinc_deficiency","stunting","wasting","underweight"];
-    return keys.filter(k => r[k]===1||r[k]==="Yes"||r[k]===true).length;
-  }
+  const { data: fcRes } = useQuery({
+    queryKey: ["forecast-base", currentHigh, currentMed],
+    queryFn: () => getForecast(currentHigh, currentMed, 6),
+    enabled: Boolean(overview),
+  });
+
+  const { data: simRes } = useQuery({
+    queryKey: ["forecast-sim", currentHigh, currentMed, poshanBoost, ironBoost],
+    queryFn: () =>
+      simulateForecast({
+        current_high: currentHigh,
+        current_medium: currentMed,
+        poshan_boost_pct: poshanBoost,
+        iron_boost_pct: ironBoost,
+        steps: 6,
+      }),
+    enabled: Boolean(overview),
+  });
+
+  const { data: queueData, isLoading: queueLoading } = useQuery({
+    queryKey: ["triage-queue", tab, effectiveDist, ageBand, search, page],
+    queryFn: () =>
+      fetchChildRecords({
+        district: effectiveDist,
+        age_band: ageBand,
+        risk_label: tab,
+        search,
+        limit: PAGE_SIZE,
+        offset: page * PAGE_SIZE,
+      }),
+  });
+
+  if (overLoading) return <DashboardSkeleton />;
+
+  const baselineSeries = fcRes?.forecast ?? [];
+  const simulatedSeries = simRes?.simulated ?? [];
+
+  const mergedChart = baselineSeries.map((pt: any, i: number) => ({
+    month: pt.month,
+    high_baseline: pt.high_predicted,
+    high_simulated: simulatedSeries[i]?.high_predicted ?? pt.high_predicted,
+    high_upper: pt.high_upper,
+    high_lower: pt.high_lower,
+    medium_baseline: pt.medium_predicted,
+    medium_simulated: simulatedSeries[i]?.medium_predicted ?? pt.medium_predicted,
+  }));
+
+  const rows = queueData?.data ?? [];
+  const queueTotal = queueData?.count ?? 0;
+  const totalPages = Math.ceil(queueTotal / PAGE_SIZE);
 
   function defList(r: any) {
-    const map: Record<string,string> = {
-      iron_deficiency:"Iron", vitamin_a_deficiency:"Vit-A",
-      protein_deficiency:"Protein", zinc_deficiency:"Zinc",
-      stunting:"Stunting", wasting:"Wasting", underweight:"Underweight"
-    };
-    return Object.entries(map).filter(([k]) => r[k]===1||r[k]==="Yes"||r[k]===true).map(([,v]) => v);
+    return DEFICIENCIES.filter((d) => isTruthyFlag(r[d.key])).map((d) => d.short);
   }
 
-  const activeList = (tab === "high" ? highRisk : medRisk)
-    .filter(c => {
-      if (distFilter !== "All" && c.district !== distFilter) return false;
-      if (search && !c.child_id?.toLowerCase().includes(search.toLowerCase())) return false;
-      return true;
-    })
-    .sort((a,b) => defScore(b) - defScore(a));
-
-  const highCount = highRisk.length;
-  const medCount  = medRisk.length;
-  const S = { padding:"7px 12px", background:"rgba(30,41,59,0.8)", border:"1px solid rgba(148,163,184,0.12)", borderRadius:8, color:"#cbd5e1", fontSize:12, outline:"none" } as const;
-
   return (
-    <div style={{ padding:24 }}>
-      <h1 style={{ fontSize:24, fontWeight:700, color:"white", marginBottom:4 }}>Forecasting</h1>
-      <p style={{ fontSize:13, color:"#94a3b8", marginBottom:24 }}>6-month ahead nutrition risk projection + at-risk children from Supabase</p>
-
-      {/* Summary stats */}
-      <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:16, marginBottom:20 }}>
-        {[
-          { label:"Projected High Risk (Month 6)", value: forecast[5]?.high_predicted ?? "...", color:"#ef4444", sub:"70% reduction projected" },
-          { label:"Current High Risk (Real)",       value: loading ? "..." : highCount,           color:"#f87171", sub:"From Supabase live data" },
-          { label:"Forecast Confidence",            value: `${apiConf}%`,                        color:"#c084fc", sub:"Based on validation data" },
-        ].map(({ label, value, color, sub }) => (
-          <div key={label} className="glass" style={{ borderRadius:16, padding:22 }}>
-            <div style={{ fontSize:11, color:"#64748b", fontWeight:500, marginBottom:8, textTransform:"uppercase" as const, letterSpacing:"0.04em" }}>{label}</div>
-            <div style={{ fontSize:30, fontWeight:800, color, marginBottom:4 }}>{value}</div>
-            <div style={{ fontSize:11, color:"#64748b" }}>{sub}</div>
-          </div>
-        ))}
+    <div className="p-4 md:p-6 space-y-6 animate-fade-in">
+      <div>
+        <h1 className="text-2xl font-bold text-white">Forecast &amp; Intervention Simulator</h1>
+        <p className="text-xs text-slate-400 mt-1">
+          Live cohort-anchored 6-month projection + server-paginated High/Medium triage queue ({effectiveDist === "All" ? "Statewide" : effectiveDist})
+        </p>
       </div>
 
-      {/* Forecast chart */}
-      <div className="glass" style={{ borderRadius:16, padding:22, marginBottom:20 }}>
-        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
-          <div>
-            <h3 style={{ fontSize:14, fontWeight:600, color:"white", marginBottom:2 }}>Risk Trend Forecast</h3>
-            <p style={{ fontSize:11, color:"#64748b" }}>ML-powered projection using SimpleForecaster · Next 6 months</p>
+      {/* Top KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="surface-card p-5">
+          <div className="text-[11px] text-slate-400 uppercase font-semibold">Current High Risk</div>
+          <div className="text-3xl font-extrabold text-red-400 tabular-nums mt-1">
+            {currentHigh.toLocaleString()}
           </div>
-          <span style={{ fontSize:11, padding:"3px 10px", borderRadius:999, background:"rgba(20,184,166,0.1)", border:"1px solid rgba(20,184,166,0.15)", color:"#14b8a6", fontWeight:500 }}>Next 6 months</span>
+          <div className="text-xs text-slate-500 mt-1">Live anchor in active cohort</div>
         </div>
-        <ResponsiveContainer width="100%" height={220}>
-          <AreaChart data={forecast}>
-            <defs>
-              <linearGradient id="highGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#ef4444" stopOpacity={0.2}/>
-                <stop offset="95%" stopColor="#ef4444" stopOpacity={0}/>
-              </linearGradient>
-              <linearGradient id="medGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.2}/>
-                <stop offset="95%" stopColor="#f59e0b" stopOpacity={0}/>
-              </linearGradient>
-            </defs>
-            <XAxis dataKey="month" tick={{ fontSize:11, fill:"#64748b" }} />
-            <YAxis tick={{ fontSize:11, fill:"#64748b" }} />
-            <Tooltip content={<TT />} />
-            <Legend wrapperStyle={{ fontSize:11 }} />
-            <Area type="monotone" dataKey="high_predicted" name="High Risk" stroke="#ef4444" strokeWidth={2} fill="url(#highGrad)" dot={{ r:4, fill:"#ef4444" }} />
-            <Area type="monotone" dataKey="medium_predicted" name="Medium Risk" stroke="#f59e0b" strokeWidth={2} fill="url(#medGrad)" dot={{ r:4, fill:"#f59e0b" }} />
-          </AreaChart>
-        </ResponsiveContainer>
-        <div style={{ display:"flex", alignItems:"center", gap:6, marginTop:10, padding:"8px 14px", borderRadius:8, background:"rgba(52,211,153,0.06)", border:"1px solid rgba(52,211,153,0.1)" }}>
-          <TrendingDown size={14} color="#34d399" />
-          <span style={{ fontSize:12, color:"#34d399" }}>With continued POSHAN Abhiyaan scale-up, high-risk cases projected to drop from <strong>{highCount}</strong> to <strong>{forecast[5]?.high_predicted ?? "~20"}</strong> over 6 months.</span>
+        <div className="surface-card p-5">
+          <div className="text-[11px] text-slate-400 uppercase font-semibold">
+            Month 6 Baseline vs Intervention
+          </div>
+          <div className="text-3xl font-extrabold text-amber-400 tabular-nums mt-1">
+            {baselineSeries[5]?.high_predicted ?? "—"} → {simulatedSeries[5]?.high_predicted ?? "—"}
+          </div>
+          <div className="text-xs text-slate-500 mt-1">
+            80% CI: {baselineSeries[5]?.high_lower ?? "—"}–{baselineSeries[5]?.high_upper ?? "—"}
+          </div>
+        </div>
+        <div className="surface-card p-5">
+          <div className="text-[11px] text-slate-400 uppercase font-semibold">
+            Estimated Cases Averted
+          </div>
+          <div className="text-3xl font-extrabold text-emerald-400 tabular-nums mt-1">
+            {simRes ? `${simRes.high_risk_avoided + simRes.medium_risk_avoided}` : "—"}
+          </div>
+          <div className="text-xs text-slate-500 mt-1 tabular-nums">
+            {simRes?.high_risk_avoided ?? 0} High · {simRes?.medium_risk_avoided ?? 0} Medium over 6m
+          </div>
         </div>
       </div>
 
-      {/* At-risk children table */}
-      <div className="glass" style={{ borderRadius:16, overflow:"hidden" }}>
-        <div style={{ padding:"18px 22px", borderBottom:"1px solid rgba(148,163,184,0.08)" }}>
-          <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:4 }}>
-            <AlertTriangle size={16} color="#f87171" />
-            <h3 style={{ fontSize:15, fontWeight:600, color:"white" }}>Children at Risk — 6-Month Deficiency Forecast</h3>
+      {/* What-If Simulator Controls + Chart */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="surface-card p-5 space-y-4">
+          <div className="flex items-center gap-2">
+            <Sliders className="w-4 h-4 text-teal-400" />
+            <h3 className="text-sm font-semibold text-white">Policy What-If Simulator</h3>
           </div>
-          <p style={{ fontSize:12, color:"#64748b" }}>Real children from Supabase sorted by deficiency severity — prioritise for intervention</p>
+          <p className="text-xs text-slate-400">
+            Adjust Anganwadi &amp; supplementation scale-up to model projected 6-month risk reduction.
+          </p>
+
+          <div className="space-y-3">
+            <div>
+              <div className="flex justify-between text-xs mb-1">
+                <span className="text-slate-300">POSHAN Abhiyaan Outreach Boost</span>
+                <span className="font-mono font-bold text-teal-300 tabular-nums">+{poshanBoost}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={60}
+                step={5}
+                value={poshanBoost}
+                onChange={(e) => setPoshanBoost(parseInt(e.target.value, 10))}
+                className="w-full accent-teal-500"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between text-xs mb-1">
+                <span className="text-slate-300">Iron &amp; Vit-A Supplementation Boost</span>
+                <span className="font-mono font-bold text-purple-300 tabular-nums">+{ironBoost}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={60}
+                step={5}
+                value={ironBoost}
+                onChange={(e) => setIronBoost(parseInt(e.target.value, 10))}
+                className="w-full accent-purple-500"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-emerald-500/5 border border-emerald-500/15 p-3 text-xs text-emerald-300 flex items-start gap-2">
+            <TrendingDown className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              Anchored to current live cohort ({currentHigh} High / {currentMed} Medium). Forecast via FastAPI `/forecast/simulate`.
+            </span>
+          </div>
         </div>
 
-        {/* Tabs */}
-        <div style={{ display:"flex", borderBottom:"1px solid rgba(148,163,184,0.08)" }}>
-          {[
-            { id:"high" as const,   label:`High Risk (${highCount})`,   color:"#ef4444" },
-            { id:"medium" as const, label:`Medium Risk (${medCount})`,  color:"#f59e0b" },
-          ].map(t => (
-            <button key={t.id} onClick={() => setTab(t.id)}
-              style={{ padding:"12px 20px", fontSize:13, fontWeight:500, cursor:"pointer", border:"none", borderBottom: tab===t.id ? `2px solid ${t.color}` : "2px solid transparent",
-                background:"transparent", color: tab===t.id ? t.color : "#64748b" }}>
-              {t.label}
-            </button>
-          ))}
-          <div style={{ flex:1 }} />
+        <div className="surface-card p-5 lg:col-span-2">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-sm font-semibold text-white">
+                High Risk Trajectory: Baseline vs Simulated Policy
+              </h3>
+              <p className="text-xs text-slate-400">Shaded upper/lower band represents forecast uncertainty</p>
+            </div>
+          </div>
+          {mergedChart.length > 0 ? (
+            <ResponsiveContainer width="100%" height={240}>
+              <AreaChart data={mergedChart}>
+                <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 11 }} />
+                <Tooltip content={<ChartTooltip />} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Area
+                  type="monotone"
+                  dataKey="high_upper"
+                  name="High Upper CI"
+                  stroke="none"
+                  fill="#ef444415"
+                />
+                <Area
+                  type="monotone"
+                  dataKey="high_baseline"
+                  name="High Baseline"
+                  stroke="#ef4444"
+                  fill="#ef444425"
+                  strokeWidth={2}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="high_simulated"
+                  name="High w/ Intervention"
+                  stroke="#14b8a6"
+                  strokeWidth={2.5}
+                  dot={{ r: 3.5, fill: "#14b8a6" }}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-56 flex items-center justify-center text-xs text-slate-500">
+              Loading forecast series from ML engine...
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Full Paginated Triage Queue (Never truncated at 200!) */}
+      <div className="surface-card overflow-hidden">
+        <div className="p-5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-red-400" />
+            <div>
+              <h3 className="text-sm font-semibold text-white">
+                At-Risk Triage Queue (Full Server Pagination)
+              </h3>
+              <p className="text-xs text-slate-400">
+                Click any child to inspect WHO Z-scores, local SHAP drivers &amp; enroll in schemes
+              </p>
+            </div>
+          </div>
+
+          <div className="flex gap-2">
+            {(["High", "Medium"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => {
+                  setTab(t);
+                  setPage(0);
+                }}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border ${
+                  tab === t
+                    ? t === "High"
+                      ? "bg-red-500/15 border-red-500/40 text-red-300"
+                      : "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                    : "bg-slate-900 border-slate-800 text-slate-400"
+                }`}
+              >
+                {t} Risk ({t === "High" ? currentHigh : currentMed})
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* Filters */}
-        <div style={{ padding:"12px 20px", display:"flex", gap:10, flexWrap:"wrap" as const, borderBottom:"1px solid rgba(148,163,184,0.06)", alignItems:"center" }}>
-          <div style={{ position:"relative" as const, flex:1, minWidth:180 }}>
-            <Search size={13} style={{ position:"absolute", left:9, top:"50%", transform:"translateY(-50%)", color:"#64748b" }} />
-            <input placeholder="Search by Child ID..." value={search} onChange={e => setSearch(e.target.value)}
-              style={{ ...S, width:"100%", paddingLeft:28 }} />
+        <div className="px-5 py-3 border-b border-slate-800/80 flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[180px]">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(0);
+              }}
+              placeholder="Search Child ID..."
+              className="input-field w-full rounded-lg pl-8 pr-3 py-1.5 text-xs"
+            />
           </div>
-          <select value={distFilter} onChange={e => setDistFilter(e.target.value)} style={S}>
-            {DISTRICTS.map(d => <option key={d}>{d}</option>)}
+          <select
+            value={localDist}
+            onChange={(e) => {
+              setLocalDist(e.target.value);
+              setPage(0);
+            }}
+            className="input-field rounded-lg px-3 py-1.5 text-xs"
+          >
+            <option value="UseGlobal">Global ({district})</option>
+            <option value="All">All Districts</option>
+            {districts.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
           </select>
-          <span style={{ fontSize:12, color:"#64748b" }}>{activeList.length} children shown</span>
+          <span className="text-xs text-slate-400 tabular-nums">
+            {queueTotal.toLocaleString()} total in queue
+          </span>
         </div>
 
-        {/* Table */}
-        <div style={{ overflowX:"auto" as const, maxHeight:"500px", overflowY:"auto" as const }}>
-          <table style={{ width:"100%", borderCollapse:"collapse" as const, fontSize:13 }}>
-            <thead style={{ position:"sticky" as const, top:0, background:"rgba(15,23,42,0.98)", zIndex:10 }}>
-              <tr style={{ borderBottom:"1px solid rgba(148,163,184,0.08)" }}>
-                {["Child ID","Age","Gender","District","Risk Level","Deficiencies","Severity","Vaccination","Action"].map(h => (
-                  <th key={h} style={{ padding:"10px 14px", textAlign:"left" as const, fontSize:10, fontWeight:600, color:"#475569", textTransform:"uppercase" as const, letterSpacing:"0.04em", whiteSpace:"nowrap" as const }}>{h}</th>
-                ))}
+        <div className="overflow-x-auto max-h-[480px]">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead className="sticky top-0 bg-slate-950 border-b border-slate-800 text-[10px] uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="py-2.5 px-4">Child ID</th>
+                <th className="py-2.5 px-4">Age / Sex</th>
+                <th className="py-2.5 px-4">District</th>
+                <th className="py-2.5 px-4">Risk</th>
+                <th className="py-2.5 px-4">Deficiencies</th>
+                <th className="py-2.5 px-4">WHO Z (H/W)</th>
+                <th className="py-2.5 px-4">Vaccination</th>
               </tr>
             </thead>
             <tbody>
-              {loading ? (
-                <tr><td colSpan={9} style={{ padding:40, textAlign:"center" as const, color:"#475569" }}>Loading from Supabase...</td></tr>
-              ) : activeList.length === 0 ? (
-                <tr><td colSpan={9} style={{ padding:40, textAlign:"center" as const, color:"#475569" }}>No children match filters.</td></tr>
-              ) : activeList.map(c => {
-                const rc  = RISK_COLOR(c.risk_label);
-                const defs = defList(c);
-                const score = defScore(c);
-                const isExp = expanded === c.child_id;
-                return (
-                  <>
-                    <tr key={c.child_id} className="table-row-hover"
-                      style={{ borderBottom:"1px solid rgba(148,163,184,0.04)", cursor:"pointer" }}
-                      onClick={() => setExpanded(isExp ? null : c.child_id)}>
-                      <td style={{ padding:"10px 14px", fontFamily:"monospace", fontSize:11, color:"#64748b" }}>{c.child_id}</td>
-                      <td style={{ padding:"10px 14px", color:"#94a3b8" }}>{c.age_months}m</td>
-                      <td style={{ padding:"10px 14px", color:"#94a3b8" }}>{c.gender}</td>
-                      <td style={{ padding:"10px 14px", color:"#94a3b8" }}>{c.district}</td>
-                      <td style={{ padding:"10px 14px" }}>
-                        <span style={{ fontSize:11, padding:"2px 8px", borderRadius:999, fontWeight:500, color:rc.color, background:rc.bg }}>{c.risk_label}</span>
+              {queueLoading ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-500">
+                    Loading queue...
+                  </td>
+                </tr>
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-500">
+                    No children match current filters.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((c: any) => {
+                  const defs = defList(c);
+                  return (
+                    <tr
+                      key={c.child_id}
+                      onClick={() => openChildDrawer(c)}
+                      className="table-row-hover border-b border-slate-800/40 cursor-pointer"
+                    >
+                      <td className="py-2.5 px-4 font-mono font-semibold text-teal-300">
+                        {c.child_id}
                       </td>
-                      <td style={{ padding:"10px 14px" }}>
-                        <div style={{ display:"flex", flexWrap:"wrap" as const, gap:4 }}>
-                          {defs.length === 0
-                            ? <span style={{ fontSize:11, color:"#334155" }}>None</span>
-                            : defs.map(d => <span key={d} style={{ fontSize:10, padding:"1px 6px", borderRadius:4, background:"rgba(148,163,184,0.1)", color:"#94a3b8" }}>{d}</span>)}
+                      <td className="py-2.5 px-4 text-slate-300 tabular-nums">
+                        {c.age_months}m · {c.gender}
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-300">{c.district}</td>
+                      <td className="py-2.5 px-4">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            tab === "High" ? "risk-high" : "risk-medium"
+                          }`}
+                        >
+                          {c.risk_label}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <div className="flex flex-wrap gap-1">
+                          {defs.length === 0 ? (
+                            <span className="text-slate-500">None</span>
+                          ) : (
+                            defs.map((d) => (
+                              <span
+                                key={d}
+                                className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]"
+                              >
+                                {d}
+                              </span>
+                            ))
+                          )}
                         </div>
                       </td>
-                      <td style={{ padding:"10px 14px" }}>
-                        <div style={{ display:"flex", alignItems:"center", gap:6 }}>
-                          <div style={{ height:6, width:60, borderRadius:3, background:"rgba(71,85,105,0.4)" }}>
-                            <div style={{ height:6, borderRadius:3, width:`${(score/7)*100}%`, background: score>=4?"#ef4444":score>=2?"#f59e0b":"#14b8a6" }} />
-                          </div>
-                          <span style={{ fontSize:11, color:"#64748b" }}>{score}/7</span>
-                        </div>
+                      <td className="py-2.5 px-4 font-mono text-slate-300 tabular-nums">
+                        {Number(c.haz ?? 0).toFixed(1)} / {Number(c.waz ?? 0).toFixed(1)}
                       </td>
-                      <td style={{ padding:"10px 14px", fontSize:11, color: c.vaccination_status==="Complete"?"#34d399":"#f87171" }}>{c.vaccination_status ?? "—"}</td>
-                      <td style={{ padding:"10px 14px" }}>
-                        {isExp ? <ChevronUp size={14} color="#64748b"/> : <ChevronDown size={14} color="#64748b"/>}
-                      </td>
+                      <td className="py-2.5 px-4 text-slate-300">{c.vaccination_status || "None"}</td>
                     </tr>
-                    {isExp && (
-                      <tr key={`${c.child_id}-exp`}>
-                        <td colSpan={9} style={{ padding:"0 14px 14px", background:"rgba(15,23,42,0.4)" }}>
-                          <div style={{ padding:"14px 16px", borderRadius:10, background:"rgba(30,41,59,0.5)", border:"1px solid rgba(148,163,184,0.08)" }}>
-                            <div style={{ fontSize:12, fontWeight:600, color:"white", marginBottom:8 }}>6-Month Deficiency Risk Forecast for {c.child_id}</div>
-                            <div style={{ display:"grid", gridTemplateColumns:"repeat(6,1fr)", gap:8 }}>
-                              {MONTHS.map((m, i) => {
-                                const projScore = Math.max(0, score - i * 0.3);
-                                const projColor = projScore >= 4 ? "#ef4444" : projScore >= 2 ? "#f59e0b" : "#34d399";
-                                return (
-                                  <div key={m} style={{ textAlign:"center" as const, padding:"10px 6px", borderRadius:8, background:`${projColor}10`, border:`1px solid ${projColor}30` }}>
-                                    <div style={{ fontSize:11, color:"#64748b", marginBottom:4 }}>{m}</div>
-                                    <div style={{ fontSize:16, fontWeight:700, color:projColor }}>{projScore.toFixed(1)}</div>
-                                    <div style={{ fontSize:9, color:"#475569" }}>risk score</div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                            <div style={{ marginTop:10, fontSize:11, color:"#64748b" }}>
-                              ⚡ Recommended: {score >= 4 ? "Immediate intervention — multi-deficiency case" : score >= 2 ? "Schedule follow-up within 2 weeks" : "Continue routine monitoring"}
-                              {c.poshan_abhiyaan !== "Yes" && c.poshan_abhiyaan !== true && <span style={{ color:"#f59e0b" }}> · Enrol in POSHAN Abhiyaan</span>}
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </>
-                );
-              })}
+                  );
+                })
+              )}
             </tbody>
           </table>
+        </div>
+
+        {/* Queue Pagination */}
+        <div className="px-5 py-3 border-t border-slate-800 flex items-center justify-between text-xs">
+          <span className="text-slate-400 tabular-nums">
+            Page {page + 1} of {Math.max(totalPages, 1)}
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={page === 0}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              className="px-3 py-1 rounded-lg bg-slate-800 text-slate-300 disabled:opacity-40"
+            >
+              Prev
+            </button>
+            <button
+              type="button"
+              disabled={page + 1 >= totalPages}
+              onClick={() => setPage((p) => p + 1)}
+              className="px-3 py-1 rounded-lg bg-slate-800 text-slate-300 disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
         </div>
       </div>
     </div>

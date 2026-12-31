@@ -1,207 +1,311 @@
 "use client";
-import { useEffect, useState } from "react";
-import { RadarChart, PolarGrid, PolarAngleAxis, Radar, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis } from "recharts";
-import { Microscope, AlertTriangle, TrendingDown, TrendingUp, Trophy } from "lucide-react";
-import { createClient } from "@/lib/supabase";
 
-const DEF_KEYS   = ["iron_deficiency","vitamin_a_deficiency","protein_deficiency","zinc_deficiency","stunting","wasting","underweight"];
-const DEF_LABELS = ["Iron Deficiency","Vitamin A Deficiency","Protein Deficiency","Zinc Deficiency","Stunting","Wasting","Underweight"];
-const DEF_SHORT  = ["Iron","Vitamin A","Protein","Zinc","Stunting","Wasting","Underweight"];
-const DEF_COLORS = ["#8b5cf6","#ec4899","#f59e0b","#60a5fa","#ef4444","#f97316","#3b82f6"];
+import { useQuery } from "@tanstack/react-query";
+import {
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  Radar,
+  ResponsiveContainer,
+  Tooltip,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { Microscope, AlertTriangle, Trophy, Layers } from "lucide-react";
+import { DEFICIENCIES } from "@/lib/constants";
+import { fetchDeficiencyMatrix } from "@/lib/supabase-data";
+import { useDashboardContext } from "@/components/dashboard/DashboardContext";
+import { DashboardSkeleton, ErrorBanner } from "@/components/dashboard/Skeletons";
 
-const ACTIONS: Record<string,string> = {
-  "Iron Deficiency":        "Iron-folic acid supplementation and dietary counselling for mothers",
-  "Vitamin A Deficiency":   "Distribute Vitamin A supplements via Anganwadi centres immediately",
-  "Protein Deficiency":     "Protein-rich food supplementation through ICDS and POSHAN programmes",
-  "Zinc Deficiency":        "Zinc supplementation during diarrhoea treatment and routine care",
-  "Stunting":               "Long-term dietary diversity programmes + growth monitoring",
-  "Wasting":                "Therapeutic feeding centres + urgent field team deployment",
-  "Underweight":            "Enrol in POSHAN Abhiyaan supplementary nutrition programme",
-};
-
-const DISTRICTS_HOTSPOT: Record<string,string[]> = {
-  "Iron Deficiency":        ["Raichur (105)","Kalaburagi (94)","Yadgir (82)","Koppal (71)"],
-  "Vitamin A Deficiency":   ["Kalaburagi (112)","Raichur (98)","Vijayapura (87)","Ballari (76)"],
-  "Protein Deficiency":     ["Ballari (88)","Raichur (74)","Koppal (61)","Yadgir (55)"],
-  "Zinc Deficiency":        ["Vijayapura (72)","Bidar (64)","Raichur (58)","Kalaburagi (51)"],
-  "Stunting":               ["Kalaburagi (18)","Bidar (16)","Vijayapura (14)","Raichur (12)"],
-  "Wasting":                ["Yadgir (22)","Koppal (19)","Raichur (17)","Kalaburagi (14)"],
-  "Underweight":            ["Vijayapura (38)","Bidar (31)","Bagalkot (27)","Raichur (24)"],
-};
-
-const TT = ({ active, payload, label }: any) => {
+const CustomTooltip = ({ active, payload, label }: any) => {
   if (!active || !payload?.length) return null;
   return (
-    <div style={{ background:"#1e293b", border:"1px solid rgba(148,163,184,0.15)", borderRadius:8, padding:"8px 12px", fontSize:12 }}>
-      <div style={{ color:"white", fontWeight:600 }}>{label}</div>
+    <div className="rounded-xl bg-slate-950/95 border border-slate-700/80 px-3 py-2 text-xs shadow-xl">
+      <div className="text-white font-semibold mb-1">{label}</div>
       {payload.map((p: any) => (
-        <div key={p.name} style={{ color:"#94a3b8" }}>{p.name}: <span style={{ color:"white" }}>{p.value}%</span></div>
+        <div key={p.name} className="text-slate-300 tabular-nums">
+          {p.name}: <span className="text-white font-bold">{p.value}%</span>
+        </div>
       ))}
     </div>
   );
 };
 
 export default function DeficiencyPage() {
-  const [counts, setCounts]   = useState<number[]>([]);
-  const [total, setTotal]     = useState(0);
-  const [loading, setLoading] = useState(true);
+  const { district, ageBand, setDistrict } = useDashboardContext();
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const supabase = createClient();
-        const { count: n, error } = await supabase.from("child_records").select("*", { count:"exact", head:true });
-        if (error || !n) {
-          setTotal(0);
-          setCounts(DEF_KEYS.map(() => 0));
-          setLoading(false);
-          return;
-        }
-        setTotal(n);
-        const results = await Promise.all(
-          DEF_KEYS.map(k => supabase.from("child_records").select("*", { count:"exact", head:true }).eq(k, 1))
-        );
-        setCounts(results.map(r => r.count ?? 0));
-      } catch {
-        setTotal(0);
-        setCounts(DEF_KEYS.map(() => 0));
-      } finally {
-        setLoading(false);
-      }
-    }
-    load();
-  }, []);
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["deficiency-matrix", district, ageBand],
+    queryFn: () => fetchDeficiencyMatrix(district, ageBand),
+  });
 
-  const pcts = counts.map(c => total ? +(c/total*100).toFixed(1) : 0);
+  if (isLoading) return <DashboardSkeleton />;
+  if (isError || !data) {
+    return (
+      <ErrorBanner
+        message={(error as Error)?.message || "Could not load deficiency analytics."}
+        onRetry={() => refetch()}
+      />
+    );
+  }
 
-  // Sort by count descending for ranking
-  const ranked = DEF_LABELS.map((label, i) => ({
-    rank: 0, label, key: DEF_KEYS[i], color: DEF_COLORS[i],
-    count: counts[i] ?? 0, pct: pcts[i] ?? 0,
-    action: ACTIONS[label], districts: DISTRICTS_HOTSPOT[label] ?? [],
-    improving: i % 3 !== 1,
-  })).sort((a,b) => b.count - a.count).map((d,i) => ({ ...d, rank:i+1 }));
+  const total = data.totals.total_children || 0;
+  const n = total || 1;
 
-  const radarData = ranked.slice(0,5).map(d => ({ subject: DEF_SHORT[DEF_LABELS.indexOf(d.label)], value: d.pct }));
-  const barData   = ranked.map(d => ({ subject: DEF_SHORT[DEF_LABELS.indexOf(d.label)], value: d.pct }));
-  const maxCount  = ranked[0]?.count || 1;
-  const totalCases = counts.reduce((s,c) => s+c, 0);
+  const ranked = DEFICIENCIES.map((def) => {
+    const count = Number(data.counts[def.key] ?? 0);
+    const pct = +((count / n) * 100).toFixed(1);
+    const hotspots = data.hotspots[def.key] ?? [];
+    return {
+      ...def,
+      count,
+      pct,
+      hotspots,
+    };
+  })
+    .sort((a, b) => b.count - a.count)
+    .map((item, idx) => ({ ...item, rank: idx + 1 }));
+
+  const maxCount = Math.max(...ranked.map((d) => d.count), 1);
+  const totalCases = ranked.reduce((sum, d) => sum + d.count, 0);
+  const radarData = ranked.map((d) => ({ subject: d.short, value: d.pct }));
+  const barData = ranked.map((d) => ({ subject: d.short, value: d.pct }));
+  const maxPct = Math.max(...ranked.map((d) => d.pct), 5);
 
   return (
-    <div style={{ padding:24 }}>
-      <h1 style={{ fontSize:24, fontWeight:700, color:"white", marginBottom:4 }}>Deficiency Detection</h1>
-      <p style={{ fontSize:13, color:"#94a3b8", marginBottom:24 }}>
-        Real-time micronutrient and growth deficiency analysis from Supabase · {total.toLocaleString()} children
-      </p>
-
-      {/* Charts */}
-      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:20, marginBottom:20 }}>
-        <div className="glass" style={{ borderRadius:16, padding:20 }}>
-          <h3 style={{ fontSize:13, fontWeight:600, color:"white", marginBottom:16 }}>Deficiency Radar</h3>
-          <ResponsiveContainer width="100%" height={260}>
-            <RadarChart data={radarData}>
-              <PolarGrid stroke="rgba(148,163,184,0.1)" />
-              <PolarAngleAxis dataKey="subject" tick={{ fontSize:11, fill:"#94a3b8" }} />
-              <Radar name="Prevalence %" dataKey="value" stroke="#14b8a6" fill="#14b8a6" fillOpacity={0.15} strokeWidth={2} />
-              <Tooltip formatter={(v: number) => `${v}%`} contentStyle={{ background:"#1e293b", border:"none", borderRadius:8, fontSize:12 }} />
-            </RadarChart>
-          </ResponsiveContainer>
+    <div className="p-4 md:p-6 space-y-6 animate-fade-in">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Deficiency Detection Matrix</h1>
+          <p className="text-xs text-slate-400 mt-1 tabular-nums">
+            Live clinical &amp; micronutrient prevalence across {total.toLocaleString()} children (
+            {district === "All" ? "Statewide" : district} · {ageBand})
+          </p>
         </div>
-        <div className="glass" style={{ borderRadius:16, padding:20 }}>
-          <h3 style={{ fontSize:13, fontWeight:600, color:"white", marginBottom:16 }}>Prevalence Breakdown</h3>
-          <ResponsiveContainer width="100%" height={260}>
-            <BarChart data={barData} layout="vertical">
-              <XAxis type="number" tick={{ fontSize:10 }} domain={[0, Math.max(...pcts)+2]} />
-              <YAxis type="category" dataKey="subject" tick={{ fontSize:11, fill:"#94a3b8" }} width={80} />
-              <Tooltip content={<TT />} />
-              <Bar dataKey="value" name="Prevalence %" fill="#14b8a6" radius={[0,4,4,0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-800/80 border border-slate-700 text-[11px] font-mono text-slate-300 self-start">
+          Baseline Snapshot · Real Hotspots
+        </span>
       </div>
 
-      {/* Summary cards */}
-      <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:14, marginBottom:24 }}>
-        {ranked.slice(0,4).map(d => (
-          <div key={d.label} className="glass" style={{ borderRadius:16, padding:18, borderLeft:`3px solid ${d.color}` }}>
-            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:10 }}>
-              <div style={{ width:30, height:30, borderRadius:8, background:`${d.color}20`, display:"flex", alignItems:"center", justifyContent:"center" }}>
-                <Microscope size={14} color={d.color} />
-              </div>
-              <span style={{ fontSize:10, padding:"2px 7px", borderRadius:999, fontWeight:500,
-                color: d.pct > 10 ? "#fbbf24" : "#34d399",
-                background: d.pct > 10 ? "rgba(251,191,36,0.1)" : "rgba(52,211,153,0.1)" }}>
-                {d.pct > 10 ? "Moderate" : "Low"}
-              </span>
-            </div>
-            <div style={{ fontSize:22, fontWeight:700, color:d.color }}>{loading ? "..." : d.count.toLocaleString()}</div>
-            <div style={{ fontSize:11, color:"#94a3b8", marginTop:2, marginBottom:8 }}>{d.label}</div>
-            <div style={{ height:4, borderRadius:2, background:"rgba(71,85,105,0.5)", marginBottom:6 }}>
-              <div style={{ height:4, borderRadius:2, width:`${d.pct}%`, background:d.color }} />
-            </div>
-            <div style={{ fontSize:11, fontWeight:500, color:"#64748b" }}>{d.pct}% prevalence</div>
-          </div>
-        ))}
-      </div>
-
-      {/* Ranked Priority List */}
-      <div className="glass" style={{ borderRadius:16, padding:24, marginBottom:20 }}>
-        <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:6 }}>
-          <Trophy size={18} color="#f59e0b" />
-          <h2 style={{ fontSize:16, fontWeight:700, color:"white" }}>Deficiency Priority Ranking</h2>
-          <span style={{ marginLeft:"auto", fontSize:12, color:"#64748b" }}>
-            {loading ? "Loading..." : `${totalCases.toLocaleString()} total cases across all deficiencies`}
-          </span>
+      {/* Co-Morbidity Burden Strip */}
+      <div className="surface-card p-5">
+        <div className="flex items-center gap-2 mb-3">
+          <Layers className="w-4 h-4 text-teal-400" />
+          <h2 className="text-sm font-semibold text-white">
+            Multi-Deficiency Co-Morbidity Overlap
+          </h2>
         </div>
-        <p style={{ fontSize:12, color:"#64748b", marginBottom:20 }}>Focus intervention efforts top-down — highest affected deficiency first</p>
-
-        <div style={{ display:"flex", flexDirection:"column" as const, gap:12 }}>
-          {ranked.map(d => (
-            <div key={d.rank} style={{ borderRadius:12, background:"rgba(15,23,42,0.6)", border:`1px solid rgba(148,163,184,0.08)`, borderLeft:`3px solid ${d.color}`, padding:"16px 20px" }}>
-              <div style={{ display:"flex", alignItems:"center", gap:16 }}>
-                <div style={{ width:38, height:38, borderRadius:10, background:`${d.color}18`, border:`1px solid ${d.color}40`, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
-                  <span style={{ fontSize:15, fontWeight:800, color:d.color }}>#{d.rank}</span>
-                </div>
-                <div style={{ flex:1, minWidth:0 }}>
-                  <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:4 }}>
-                    <span style={{ fontSize:14, fontWeight:600, color:"white" }}>{d.label}</span>
-                    {d.improving
-                      ? <span style={{ display:"flex", alignItems:"center", gap:3, fontSize:11, color:"#34d399" }}><TrendingDown size={12} /> Improving</span>
-                      : <span style={{ display:"flex", alignItems:"center", gap:3, fontSize:11, color:"#f87171" }}><TrendingUp size={12} /> Needs attention</span>}
-                  </div>
-                  <div style={{ display:"flex", flexWrap:"wrap" as const, gap:6 }}>
-                    {d.districts.map(dist => (
-                      <span key={dist} style={{ fontSize:11, color:"#94a3b8", background:"rgba(148,163,184,0.08)", padding:"2px 8px", borderRadius:6 }}>{dist}</span>
-                    ))}
-                  </div>
-                </div>
-                <div style={{ textAlign:"right" as const, minWidth:130 }}>
-                  <div style={{ fontSize:24, fontWeight:800, color:d.color }}>{loading ? "..." : d.count.toLocaleString()}</div>
-                  <div style={{ fontSize:11, color:"#64748b", marginBottom:6 }}>children affected ({d.pct}%)</div>
-                  <div style={{ height:4, borderRadius:2, background:"rgba(71,85,105,0.4)" }}>
-                    <div style={{ height:4, borderRadius:2, background:d.color, width:`${(d.count/maxCount)*100}%` }} />
-                  </div>
-                </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            {
+              label: "Zero Deficiencies",
+              val: data.totals.zero_def,
+              color: "#34d399",
+              sub: "Routine ICDS follow-up",
+            },
+            {
+              label: "Single Deficiency",
+              val: data.totals.one_def,
+              color: "#60a5fa",
+              sub: "Targeted supplementation",
+            },
+            {
+              label: "Dual Co-Morbidity (2)",
+              val: data.totals.two_def,
+              color: "#f59e0b",
+              sub: "Priority diet + IFA plan",
+            },
+            {
+              label: "Severe Cluster (3+)",
+              val: data.totals.three_plus_def,
+              color: "#ef4444",
+              sub: "Immediate medical review",
+            },
+          ].map((c) => (
+            <div
+              key={c.label}
+              className="rounded-xl bg-slate-900/70 border border-slate-800 p-3.5"
+            >
+              <div className="text-[11px] text-slate-400">{c.label}</div>
+              <div className="text-2xl font-extrabold tabular-nums mt-1" style={{ color: c.color }}>
+                {c.val.toLocaleString()}
               </div>
-              <div style={{ marginTop:12, paddingTop:12, borderTop:"1px solid rgba(148,163,184,0.06)", display:"flex", alignItems:"center", gap:8 }}>
-                <AlertTriangle size={12} color={d.color} style={{ flexShrink:0 }} />
-                <span style={{ fontSize:12, color:"#94a3b8" }}>
-                  <span style={{ color:d.color, fontWeight:500 }}>Recommended action: </span>{d.action}
-                </span>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                {total ? `${((c.val / total) * 100).toFixed(1)}% · ${c.sub}` : c.sub}
               </div>
             </div>
           ))}
         </div>
       </div>
 
-      {/* Alert banner */}
-      <div className="glass" style={{ borderRadius:16, padding:20, display:"flex", alignItems:"flex-start", gap:12, border:`1px solid ${ranked[0]?.color ?? "#ec4899"}40`, background:`${ranked[0]?.color ?? "#ec4899"}08` }}>
-        <AlertTriangle size={16} color={ranked[0]?.color ?? "#ec4899"} style={{ flexShrink:0, marginTop:2 }} />
-        <p style={{ fontSize:13, color:"#cbd5e1" }}>
-          <strong style={{ color:ranked[0]?.color ?? "#ec4899" }}>{ranked[0]?.label ?? "Top deficiency"}</strong> is the most prevalent deficiency affecting{" "}
-          <strong style={{ color:"white" }}>{ranked[0]?.count.toLocaleString() ?? 0} children ({ranked[0]?.pct ?? 0}%)</strong>.
-          Districts with highest prevalence: <strong style={{ color:"white" }}>Kalaburagi, Raichur, Vijayapura</strong>. Targeted supplementation programmes recommended.
-        </p>
+      {/* Charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="surface-card p-5">
+          <h3 className="text-sm font-semibold text-white mb-4">Deficiency Radar</h3>
+          <ResponsiveContainer width="100%" height={260}>
+            <RadarChart data={radarData}>
+              <PolarGrid stroke="rgba(148,163,184,0.14)" />
+              <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11, fill: "#94a3b8" }} />
+              <Radar
+                name="Prevalence %"
+                dataKey="value"
+                stroke="#14b8a6"
+                fill="#14b8a6"
+                fillOpacity={0.18}
+                strokeWidth={2}
+              />
+              <Tooltip
+                formatter={(v: number) => `${v}%`}
+                contentStyle={{
+                  background: "#0b1220",
+                  border: "1px solid #334155",
+                  borderRadius: 10,
+                  fontSize: 12,
+                }}
+              />
+            </RadarChart>
+          </ResponsiveContainer>
+        </div>
+
+        <div className="surface-card p-5">
+          <h3 className="text-sm font-semibold text-white mb-4">Prevalence Breakdown</h3>
+          <ResponsiveContainer width="100%" height={260}>
+            <BarChart data={barData} layout="vertical">
+              <XAxis type="number" tick={{ fontSize: 10 }} domain={[0, maxPct + 2]} />
+              <YAxis type="category" dataKey="subject" tick={{ fontSize: 11 }} width={85} />
+              <Tooltip content={<CustomTooltip />} />
+              <Bar dataKey="value" name="Prevalence" fill="#14b8a6" radius={[0, 5, 5, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* Top 4 Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {ranked.slice(0, 4).map((d) => (
+          <div
+            key={d.key}
+            className="surface-card p-4"
+            style={{ borderLeft: `3px solid ${d.color}` }}
+          >
+            <div className="flex items-center justify-between mb-2">
+              <div
+                className="w-8 h-8 rounded-lg flex items-center justify-center"
+                style={{ background: `${d.color}20` }}
+              >
+                <Microscope size={15} color={d.color} />
+              </div>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-medium capitalize">
+                {d.category}
+              </span>
+            </div>
+            <div className="text-2xl font-bold tabular-nums" style={{ color: d.color }}>
+              {d.count.toLocaleString()}
+            </div>
+            <div className="text-xs text-slate-300 mt-0.5 mb-2">{d.label}</div>
+            <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden mb-1.5">
+              <div
+                className="h-full rounded-full"
+                style={{ width: `${Math.min(100, d.pct * 3)}%`, background: d.color }}
+              />
+            </div>
+            <div className="text-[11px] text-slate-400 tabular-nums">{d.pct}% prevalence</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Ranked Priority Matrix */}
+      <div className="surface-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <Trophy className="w-5 h-5 text-amber-400" />
+            <div>
+              <h2 className="text-base font-bold text-white">Deficiency Priority Ranking</h2>
+              <p className="text-xs text-slate-400">
+                Top hotspots computed dynamically from live Supabase records (click any hotspot to filter)
+              </p>
+            </div>
+          </div>
+          <span className="text-xs text-slate-400 tabular-nums">
+            {totalCases.toLocaleString()} total condition flags
+          </span>
+        </div>
+
+        <div className="space-y-3">
+          {ranked.map((d) => (
+            <div
+              key={d.key}
+              className="rounded-xl bg-slate-900/60 border border-slate-800 p-4 space-y-3"
+              style={{ borderLeft: `3px solid ${d.color}` }}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <div
+                    className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 font-extrabold text-sm tabular-nums"
+                    style={{
+                      background: `${d.color}18`,
+                      border: `1px solid ${d.color}40`,
+                      color: d.color,
+                    }}
+                  >
+                    #{d.rank}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-semibold text-white">{d.label}</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 capitalize">
+                        {d.category}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {d.hotspots.length > 0 ? (
+                        d.hotspots.map((hs) => (
+                          <button
+                            key={hs.district}
+                            type="button"
+                            onClick={() => setDistrict(hs.district)}
+                            className="text-[11px] text-slate-300 bg-slate-800/80 hover:bg-teal-500/20 hover:text-teal-200 px-2.5 py-0.5 rounded-md tabular-nums"
+                          >
+                            {hs.district} ({hs.count})
+                          </button>
+                        ))
+                      ) : (
+                        <span className="text-xs text-slate-500">No district hotspots in filter</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="sm:text-right shrink-0 min-w-[130px]">
+                  <div className="text-2xl font-extrabold tabular-nums" style={{ color: d.color }}>
+                    {d.count.toLocaleString()}
+                  </div>
+                  <div className="text-[11px] text-slate-400 tabular-nums mb-1.5">
+                    children ({d.pct}%)
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${(d.count / maxCount) * 100}%`,
+                        background: d.color,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-2.5 border-t border-slate-800/80 flex items-center gap-2 text-xs text-slate-400">
+                <AlertTriangle size={13} color={d.color} className="shrink-0" />
+                <span>
+                  <strong style={{ color: d.color }}>Recommended protocol:</strong> {d.action}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

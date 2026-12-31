@@ -1,70 +1,107 @@
 "use client";
-import { useState, useCallback } from "react";
-import { AlertTriangle, CheckCircle2, Zap, Loader2, Brain } from "lucide-react";
-import { DISTRICTS } from "@/lib/mock-data";
-import { predictRisk, predictDeficiency } from "@/lib/ml-api";
 
-const RC: any = { High:"#ef4444", Medium:"#f59e0b", Low:"#14b8a6" };
-const RI: any = { High:AlertTriangle, Medium:Zap, Low:CheckCircle2 };
+import { useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Zap,
+  Loader2,
+  Brain,
+  Stethoscope,
+} from "lucide-react";
+import { predictFull } from "@/lib/ml-api";
+import { useDashboardContext } from "@/components/dashboard/DashboardContext";
+import { KARNATAKA_DISTRICTS } from "@/lib/constants";
 
-const RECS: Record<string,string[]> = {
-  High: ["Immediate nutritional intervention required","Enroll in POSHAN Abhiyaan","Schedule weekly health worker visit","Refer to Nutrition Rehabilitation Centre"],
-  Medium: ["Monthly monitoring recommended","Iron & Vitamin A supplementation","Dietary diversity counselling for mother"],
-  Low: ["Continue routine monitoring","Ensure vaccination schedule is complete","Regular growth monitoring"],
+const RC: Record<string, string> = {
+  High: "#ef4444",
+  Medium: "#f59e0b",
+  Low: "#14b8a6",
+};
+const RI: Record<string, any> = {
+  High: AlertTriangle,
+  Medium: Zap,
+  Low: CheckCircle2,
 };
 
-// Styles defined OUTSIDE component — never recreated
-const inputStyle: React.CSSProperties = {
-  width:"100%", padding:"10px 12px", borderRadius:10, fontSize:13,
-  background:"rgba(30,41,59,0.8)", border:"1px solid rgba(148,163,184,0.12)",
-  color:"white", outline:"none", boxSizing:"border-box"
+const RECS: Record<string, string[]> = {
+  High: [
+    "Immediate nutritional intervention required",
+    "Enroll in POSHAN Abhiyaan & Therapeutic Feeding",
+    "Schedule weekly Anganwadi health worker check",
+    "Refer to Nutrition Rehabilitation Centre (NRC)",
+  ],
+  Medium: [
+    "Monthly anthropometric growth monitoring recommended",
+    "Provide Iron & Vitamin A supplementation",
+    "Dietary diversity counselling for mother/caregiver",
+  ],
+  Low: [
+    "Continue routine monthly ICDS growth monitoring",
+    "Ensure immunization schedule stays up to date",
+  ],
 };
-
-// Label wrapper defined OUTSIDE component
-function FieldLabel({ label, children }: { label:string; children:React.ReactNode }) {
-  return (
-    <div>
-      <label style={{ display:"block", fontSize:11, color:"#94a3b8", fontWeight:500, marginBottom:5, textTransform:"uppercase", letterSpacing:"0.04em" }}>{label}</label>
-      {children}
-    </div>
-  );
-}
 
 export default function RiskPage() {
-  // Use strings for text inputs to avoid number conversion on each keystroke
-  const [age, setAge]           = useState("24");
-  const [weight, setWeight]     = useState("9.2");
-  const [height, setHeight]     = useState("78.5");
-  const [gender, setGender]     = useState("0");
-  const [district, setDistrict] = useState("Kalaburagi");
-  const [motherEdu, setMotherEdu] = useState("1");
-  const [income, setIncome]     = useState("0");
-  const [scheme, setScheme]     = useState(false);
-  const [vitA, setVitA]         = useState(false);
-  const [iron, setIron]         = useState(false);
-  const [uw, setUw]             = useState(false);
-  const [wasting, setWasting]   = useState(false);
+  const { district: globalDist, districts } = useDashboardContext();
+  const distOptions = districts.length > 0 ? districts : [...KARNATAKA_DISTRICTS];
+
+  const [age, setAge] = useState("24");
+  const [weight, setWeight] = useState("9.2");
+  const [height, setHeight] = useState("78.5");
+  const [gender, setGender] = useState("Female");
+  const [district, setDistrict] = useState(
+    globalDist !== "All" ? globalDist : "Kalaburagi"
+  );
+  const [motherEdu, setMotherEdu] = useState("Primary");
+  const [income, setIncome] = useState("Below Poverty");
+  const [vaccStatus, setVaccStatus] = useState("Partial");
+  const [householdSize, setHouseholdSize] = useState("4");
+
+  const [scheme, setScheme] = useState(false);
+  const [vitA, setVitA] = useState(false);
+  const [iron, setIron] = useState(false);
+  const [protein, setProtein] = useState(false);
+  const [zinc, setZinc] = useState(false);
+  const [uw, setUw] = useState(false);
+  const [wasting, setWasting] = useState(false);
   const [stunting, setStunting] = useState(false);
 
-  const [result, setResult]     = useState<any>(null);
-  const [defResult, setDefResult] = useState<any>(null);
-  const [loading, setLoading]   = useState(false);
-  const [apiMode, setApiMode]   = useState<"ml"|"fallback">("ml");
+  const [fullResult, setFullResult] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [apiMode, setApiMode] = useState<"ml" | "fallback">("ml");
   const [formError, setFormError] = useState("");
 
   function fallbackPredict() {
     const wt = parseFloat(weight) || 9.2;
     const ht = parseFloat(height) || 78.5;
-    const bmi = wt / (ht/100)**2;
+    const bmi = wt / (ht / 100) ** 2;
     let s = 0;
-    if (bmi<14) s+=6; else if (bmi<16) s+=4; else if (bmi<18) s+=2;
-    if (parseInt(income)===0) s+=2; else if (parseInt(income)===1) s+=1;
-    if (parseInt(motherEdu)<=1) s+=2;
-    if (!scheme) s+=1;
-    if (wasting) s+=3; if (stunting) s+=3;
-    const level = s>=7?"High":s>=3?"Medium":"Low";
-    return { risk_level:level, confidence:72, bmi:+bmi.toFixed(1),
-      probabilities:{ Low:level==="Low"?72:15, Medium:level==="Medium"?72:20, High:level==="High"?72:10 }};
+    if (bmi < 13.5) s += 6;
+    else if (bmi < 15.0) s += 4;
+    else if (bmi < 16.5) s += 2;
+    if (income === "Below Poverty") s += 3;
+    else if (income === "Low") s += 1;
+    if (motherEdu === "No Education") s += 2;
+    if (!scheme) s += 1;
+    if (wasting) s += 3;
+    if (stunting) s += 3;
+    const level = s >= 7 ? "High" : s >= 3 ? "Medium" : "Low";
+    return {
+      risk: {
+        risk_level: level,
+        confidence: 70,
+        probabilities: {
+          Low: level === "Low" ? 70 : 18,
+          Medium: level === "Medium" ? 70 : 20,
+          High: level === "High" ? 70 : 10,
+        },
+      },
+      bmi: +bmi.toFixed(1),
+      deficiencies: null,
+      clinical_flags: [],
+      recommendations: RECS[level],
+    };
   }
 
   async function submit() {
@@ -72,6 +109,8 @@ export default function RiskPage() {
     const ageNum = parseFloat(age);
     const wtNum = parseFloat(weight);
     const htNum = parseFloat(height);
+    const hhNum = parseInt(householdSize, 10) || 4;
+
     if (Number.isNaN(ageNum) || ageNum < 0 || ageNum > 60) {
       setFormError("Age must be between 0 and 60 months.");
       return;
@@ -86,205 +125,444 @@ export default function RiskPage() {
     }
 
     setLoading(true);
-    const payload = {
-      age_months: ageNum,
-      gender: parseInt(gender, 10),
-      district,
-      mother_edu: parseInt(motherEdu, 10),
-      income_level: parseInt(income, 10),
-      scheme_enrolled: scheme?1:0,
-      vaccination_status: scheme ? "Complete" : "Partial",
-      weight_kg: wtNum,
-      height_cm: htNum,
-      vitamin_a: vitA?1:0,
-      iron: iron?1:0,
-      underweight: uw?1:0,
-      wasting: wasting?1:0,
-      stunting: stunting?1:0,
-    };
     try {
-      const [riskData, defData] = await Promise.all([
-        predictRisk(payload), predictDeficiency(payload)
-      ]);
-      if (riskData.error) throw new Error(riskData.error);
-      setResult(riskData);
-      setDefResult(defData.deficiencies);
+      const res = await predictFull({
+        age_months: ageNum,
+        gender,
+        district,
+        mother_education: motherEdu,
+        family_income: income,
+        household_size: Math.max(1, Math.min(20, hhNum)),
+        scheme_enrolled: scheme ? 1 : 0,
+        vaccination_status: vaccStatus,
+        weight_kg: wtNum,
+        height_cm: htNum,
+        vitamin_a: vitA ? 1 : 0,
+        iron: iron ? 1 : 0,
+        protein_deficiency: protein ? 1 : 0,
+        zinc_deficiency: zinc ? 1 : 0,
+        underweight: uw ? 1 : 0,
+        wasting: wasting ? 1 : 0,
+        stunting: stunting ? 1 : 0,
+      });
+      setFullResult(res);
       setApiMode("ml");
     } catch {
-      setResult(fallbackPredict());
-      setDefResult(null);
+      setFullResult(fallbackPredict());
       setApiMode("fallback");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }
 
+  const riskObj = fullResult?.risk;
+  const defs = fullResult?.deficiencies;
+  const zScores = fullResult?.z_scores;
+  const clinicalFlags: string[] = fullResult?.clinical_flags ?? [];
+
   return (
-    <div style={{ padding:24 }}>
-      <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:4 }}>
-        <h1 style={{ fontSize:24, fontWeight:700, color:"white" }}>Risk Prediction</h1>
-        <span style={{ fontSize:11, padding:"3px 10px", borderRadius:999,
-          background: apiMode==="ml"&&result ? "rgba(52,211,153,0.1)" : "rgba(245,158,11,0.1)",
-          color: apiMode==="ml"&&result ? "#34d399" : "#f59e0b",
-          border:`1px solid ${apiMode==="ml"&&result?"rgba(52,211,153,0.2)":"rgba(245,158,11,0.2)"}`,
-          fontWeight:500 }}>
-          {apiMode==="ml"&&result ? "🟢 XGBoost+LGBM+RF Ensemble" : result ? "⚠️ Offline Heuristic Fallback" : "⚡ AI Risk Engine"}
+    <div className="p-4 md:p-6 space-y-6 animate-fade-in">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Risk &amp; WHO Clinical Assessment</h1>
+          <p className="text-xs text-slate-400 mt-1">
+            FastAPI WHO LMS anthropometry + calibrated XGBoost/LightGBM/RF ensemble + local TreeSHAP
+          </p>
+        </div>
+        <span
+          className={`px-3 py-1 rounded-full text-xs font-medium border ${
+            apiMode === "ml" && fullResult
+              ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-300"
+              : fullResult
+                ? "bg-amber-500/10 border-amber-500/25 text-amber-300"
+                : "bg-slate-800 border-slate-700 text-slate-300"
+          }`}
+        >
+          {apiMode === "ml" && fullResult
+            ? "FastAPI WHO-LMS + Ensemble Live"
+            : fullResult
+              ? "Offline Heuristic Fallback (ML waking)"
+              : "Ready for Clinical Input"}
         </span>
       </div>
-      <p style={{ fontSize:13, color:"#94a3b8", marginBottom:24 }}>Real ML predictions — XGBoost + LightGBM + RandomForest ensemble</p>
+
       {formError && (
-        <div style={{ marginBottom:16, padding:"10px 14px", borderRadius:10, background:"rgba(239,68,68,0.12)", border:"1px solid rgba(239,68,68,0.3)", color:"#fca5a5", fontSize:13 }}>
+        <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-200">
           {formError}
         </div>
       )}
 
-      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:20 }}>
-        <div className="glass" style={{ borderRadius:16, padding:24 }}>
-          <h2 style={{ fontSize:15, fontWeight:600, color:"white", marginBottom:20 }}>Child Profile</h2>
-          <div style={{ display:"flex", flexDirection:"column" as const, gap:14 }}>
-            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
-              <FieldLabel label="Age (months)">
-                <input type="number" min={0} max={60} value={age}
-                  onChange={e => setAge(e.target.value)} style={inputStyle} />
-              </FieldLabel>
-              <FieldLabel label="Gender">
-                <select value={gender} onChange={e => setGender(e.target.value)} style={inputStyle}>
-                  <option value="0">Male</option>
-                  <option value="1">Female</option>
-                </select>
-              </FieldLabel>
-              <FieldLabel label="Weight (kg)">
-                <input type="number" step="0.1" value={weight}
-                  onChange={e => setWeight(e.target.value)} style={inputStyle} />
-              </FieldLabel>
-              <FieldLabel label="Height (cm)">
-                <input type="number" step="0.1" value={height}
-                  onChange={e => setHeight(e.target.value)} style={inputStyle} />
-              </FieldLabel>
-            </div>
-            <FieldLabel label="District">
-              <select value={district} onChange={e => setDistrict(e.target.value)} style={inputStyle}>
-                {DISTRICTS.map(d => <option key={d}>{d}</option>)}
-              </select>
-            </FieldLabel>
-            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
-              <FieldLabel label="Mother Education">
-                <select value={motherEdu} onChange={e => setMotherEdu(e.target.value)} style={inputStyle}>
-                  <option value="0">No Education</option>
-                  <option value="1">Primary</option>
-                  <option value="2">Secondary</option>
-                  <option value="3">Graduate+</option>
-                </select>
-              </FieldLabel>
-              <FieldLabel label="Income Level">
-                <select value={income} onChange={e => setIncome(e.target.value)} style={inputStyle}>
-                  <option value="0">Below Poverty</option>
-                  <option value="1">Low Income</option>
-                  <option value="2">Middle+</option>
-                </select>
-              </FieldLabel>
-            </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Form Card */}
+        <div className="surface-card p-5 space-y-4">
+          <h2 className="text-sm font-semibold text-white">Child Anthropometric &amp; Household Profile</h2>
 
-            <div style={{ fontSize:11, color:"#64748b", fontWeight:600, textTransform:"uppercase" as const, letterSpacing:"0.04em" }}>Observed Deficiency Flags</div>
-            <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:10 }}>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+                Age (months)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={60}
+                value={age}
+                onChange={(e) => setAge(e.target.value)}
+                className="input-field w-full rounded-lg px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+                Sex
+              </label>
+              <select
+                value={gender}
+                onChange={(e) => setGender(e.target.value)}
+                className="input-field w-full rounded-lg px-3 py-2 text-xs"
+              >
+                <option value="Female">Female</option>
+                <option value="Male">Male</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+                Weight (kg)
+              </label>
+              <input
+                type="number"
+                step="0.1"
+                value={weight}
+                onChange={(e) => setWeight(e.target.value)}
+                className="input-field w-full rounded-lg px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+                Height / Length (cm)
+              </label>
+              <input
+                type="number"
+                step="0.1"
+                value={height}
+                onChange={(e) => setHeight(e.target.value)}
+                className="input-field w-full rounded-lg px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+                District
+              </label>
+              <select
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
+                className="input-field w-full rounded-lg px-3 py-2 text-xs"
+              >
+                {distOptions.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+                Vaccination
+              </label>
+              <select
+                value={vaccStatus}
+                onChange={(e) => setVaccStatus(e.target.value)}
+                className="input-field w-full rounded-lg px-3 py-2 text-xs"
+              >
+                <option value="Complete">Complete</option>
+                <option value="Partial">Partial</option>
+                <option value="None">None</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+                Household Size
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={householdSize}
+                onChange={(e) => setHouseholdSize(e.target.value)}
+                className="input-field w-full rounded-lg px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+                Mother Education
+              </label>
+              <select
+                value={motherEdu}
+                onChange={(e) => setMotherEdu(e.target.value)}
+                className="input-field w-full rounded-lg px-3 py-2 text-xs"
+              >
+                <option value="No Education">No Education</option>
+                <option value="Primary">Primary</option>
+                <option value="Secondary">Secondary</option>
+                <option value="Graduate">Graduate+</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+                Household Income
+              </label>
+              <select
+                value={income}
+                onChange={(e) => setIncome(e.target.value)}
+                className="input-field w-full rounded-lg px-3 py-2 text-xs"
+              >
+                <option value="Below Poverty">Below Poverty (BPL)</option>
+                <option value="Low">Low Income</option>
+                <option value="Middle">Middle Income</option>
+                <option value="High">High Income</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[11px] text-slate-400 font-semibold uppercase mb-2">
+              Observed Signs &amp; Programme Flags
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {([
                 ["Vitamin A", vitA, setVitA],
                 ["Iron", iron, setIron],
+                ["Protein", protein, setProtein],
+                ["Zinc", zinc, setZinc],
                 ["Underweight", uw, setUw],
                 ["Wasting", wasting, setWasting],
                 ["Stunting", stunting, setStunting],
                 ["Scheme Enrolled", scheme, setScheme],
-              ] as [string, boolean, (v:boolean)=>void][]).map(([label, checked, setter]) => (
-                <label key={label} style={{ display:"flex", alignItems:"center", gap:8, cursor:"pointer",
-                  background: checked ? "rgba(20,184,166,0.1)" : "rgba(30,41,59,0.5)",
-                  padding:"8px 10px", borderRadius:8,
-                  border:`1px solid ${checked?"rgba(20,184,166,0.3)":"rgba(148,163,184,0.08)"}` }}>
-                  <input type="checkbox" checked={checked}
-                    onChange={e => setter(e.target.checked)}
-                    style={{ accentColor:"#14b8a6" }} />
-                  <span style={{ fontSize:11, color: checked?"#14b8a6":"#94a3b8" }}>{label}</span>
+              ] as [string, boolean, (v: boolean) => void][]).map(([label, checked, setter]) => (
+                <label
+                  key={label}
+                  className={`flex items-center gap-2 cursor-pointer px-2.5 py-2 rounded-lg border text-[11px] ${
+                    checked
+                      ? "bg-teal-500/15 border-teal-500/35 text-teal-200"
+                      : "bg-slate-900/60 border-slate-800 text-slate-400"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) => setter(e.target.checked)}
+                    className="accent-teal-500"
+                  />
+                  <span>{label}</span>
                 </label>
               ))}
             </div>
-
-            <button onClick={submit} disabled={loading}
-              style={{ padding:"14px", borderRadius:12, border:"none",
-                cursor:loading?"not-allowed":"pointer", fontSize:14, fontWeight:600,
-                display:"flex", alignItems:"center", justifyContent:"center", gap:8,
-                opacity:loading?0.7:1, background:"linear-gradient(135deg,#0d9488,#14b8a6)", color:"white" }}>
-              {loading
-                ? <><Loader2 size={16} style={{ animation:"spin 1s linear infinite" }} /> Analysing...</>
-                : <><Brain size={16} /> Predict with ML Model</>}
-            </button>
-            {loading && <div style={{ fontSize:11, color:"#64748b", textAlign:"center" as const }}>ML API may take ~30s on first call</div>}
           </div>
+
+          <button
+            type="button"
+            onClick={submit}
+            disabled={loading}
+            className="btn-primary w-full py-3 rounded-xl text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" /> Running WHO LMS &amp; Ensemble...
+              </>
+            ) : (
+              <>
+                <Brain className="w-4 h-4" /> Assess Clinical Risk &amp; Explain
+              </>
+            )}
+          </button>
         </div>
 
-        <div style={{ display:"flex", flexDirection:"column" as const, gap:16 }}>
-          {result ? (() => {
-            const lvl   = result.risk_level;
-            const color = RC[lvl];
-            const Icon  = RI[lvl];
-            return (
-              <>
-                <div className="glass" style={{ borderRadius:16, padding:24, borderTop:`3px solid ${color}` }}>
-                  <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:16 }}>
-                    <div style={{ width:48, height:48, borderRadius:12, background:`${color}20`, display:"flex", alignItems:"center", justifyContent:"center" }}>
-                      <Icon size={24} color={color} />
+        {/* Results Column */}
+        <div className="space-y-4">
+          {fullResult && riskObj ? (
+            <>
+              <div
+                className="surface-card p-5 space-y-4"
+                style={{ borderTop: `3px solid ${RC[riskObj.risk_level] || "#14b8a6"}` }}
+              >
+                <div className="flex items-center gap-3.5">
+                  {(() => {
+                    const Icon = RI[riskObj.risk_level] || CheckCircle2;
+                    const c = RC[riskObj.risk_level] || "#14b8a6";
+                    return (
+                      <div
+                        className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0"
+                        style={{ background: `${c}20` }}
+                      >
+                        <Icon size={24} color={c} />
+                      </div>
+                    );
+                  })()}
+                  <div>
+                    <div
+                      className="text-2xl font-extrabold"
+                      style={{ color: RC[riskObj.risk_level] }}
+                    >
+                      {riskObj.risk_level} Risk
                     </div>
-                    <div>
-                      <div style={{ fontSize:22, fontWeight:800, color }}>{lvl} Risk</div>
-                      <div style={{ fontSize:12, color:"#64748b" }}>Confidence: {result.confidence}% · BMI: {result.bmi}</div>
+                    <div className="text-xs text-slate-400 tabular-nums">
+                      Confidence: {riskObj.confidence}% · BMI: {fullResult.bmi}
                     </div>
-                    {apiMode==="ml" && <span style={{ marginLeft:"auto", fontSize:11, color:"#34d399", background:"rgba(52,211,153,0.1)", padding:"2px 8px", borderRadius:6 }}>ML API</span>}
                   </div>
-                  {result.probabilities && (
-                    <div style={{ marginBottom:16 }}>
-                      {Object.entries(result.probabilities).map(([k,v]:any) => (
-                        <div key={k} style={{ marginBottom:8 }}>
-                          <div style={{ display:"flex", justifyContent:"space-between", fontSize:11, color:"#64748b", marginBottom:3 }}>
-                            <span>{k} Risk</span><span>{v}%</span>
-                          </div>
-                          <div style={{ height:5, borderRadius:3, background:"rgba(71,85,105,0.4)" }}>
-                            <div style={{ height:5, borderRadius:3, width:`${v}%`, background:RC[k], transition:"width 0.8s" }} />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <div style={{ fontSize:12, fontWeight:600, color:"#64748b", marginBottom:8, textTransform:"uppercase" as const }}>Recommendations</div>
-                  {(RECS[lvl]??RECS.Low).map((r:string) => (
-                    <div key={r} style={{ display:"flex", alignItems:"flex-start", gap:8, marginBottom:6 }}>
-                      <CheckCircle2 size={13} color="#14b8a6" style={{ flexShrink:0, marginTop:2 }} />
-                      <span style={{ fontSize:12, color:"#cbd5e1" }}>{r}</span>
-                    </div>
-                  ))}
                 </div>
-                {defResult && (
-                  <div className="glass" style={{ borderRadius:16, padding:20 }}>
-                    <div style={{ fontSize:13, fontWeight:600, color:"white", marginBottom:12 }}>ML Deficiency Detection</div>
-                    <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:10 }}>
-                      {Object.entries(defResult).map(([key, val]:any) => (
-                        <div key={key} style={{ textAlign:"center" as const, padding:12, borderRadius:10,
-                          background:val.predicted?"rgba(239,68,68,0.1)":"rgba(20,184,166,0.05)",
-                          border:`1px solid ${val.predicted?"rgba(239,68,68,0.2)":"rgba(20,184,166,0.1)"}` }}>
-                          <div style={{ fontSize:10, color:"#64748b", marginBottom:4, textTransform:"capitalize" as const }}>{key.replace(/_/g," ")}</div>
-                          <div style={{ fontSize:18, fontWeight:700, color:val.predicted?"#f87171":"#34d399" }}>{val.probability}%</div>
-                          <div style={{ fontSize:10, fontWeight:500, color:val.predicted?"#f87171":"#34d399" }}>{val.predicted?"At risk":"Normal"}</div>
+
+                {/* WHO Z-scores & Clinical Flags */}
+                {zScores && (
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    {[
+                      { k: "HAZ", v: zScores.haz },
+                      { k: "WAZ", v: zScores.waz },
+                      { k: "WHZ", v: zScores.whz },
+                    ].map(({ k, v }) => (
+                      <div
+                        key={k}
+                        className="rounded-lg bg-slate-900/70 border border-slate-800 py-2 px-3"
+                      >
+                        <div className="text-[10px] text-slate-400 font-semibold">WHO {k}</div>
+                        <div
+                          className={`text-sm font-bold tabular-nums ${
+                            v < -3 ? "text-red-400" : v < -2 ? "text-amber-400" : "text-teal-300"
+                          }`}
+                        >
+                          {v > 0 ? `+${v}` : v} SD
                         </div>
-                      ))}
-                    </div>
+                      </div>
+                    ))}
                   </div>
                 )}
-              </>
-            );
-          })() : (
-            <div className="glass" style={{ borderRadius:16, padding:40, display:"flex", flexDirection:"column" as const, alignItems:"center", justifyContent:"center", textAlign:"center" as const, height:320 }}>
-              <div style={{ width:56, height:56, borderRadius:16, background:"rgba(20,184,166,0.1)", display:"flex", alignItems:"center", justifyContent:"center", marginBottom:16 }}>
-                <Brain size={28} color="#14b8a6" />
+
+                {clinicalFlags.length > 0 && (
+                  <div className="rounded-xl bg-red-500/10 border border-red-500/25 p-3 space-y-1">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-red-300">
+                      <Stethoscope className="w-3.5 h-3.5" /> WHO Anthropometric Alerts
+                    </div>
+                    {clinicalFlags.map((flag) => (
+                      <div key={flag} className="text-xs text-red-200">
+                        • {flag}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Class Probabilities */}
+                {riskObj.probabilities && (
+                  <div className="space-y-2">
+                    {Object.entries(riskObj.probabilities).map(([k, v]: any) => (
+                      <div key={k}>
+                        <div className="flex justify-between text-xs text-slate-400 mb-1 tabular-nums">
+                          <span>{k} Risk Probability</span>
+                          <span className="font-semibold text-white">{v}%</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-700"
+                            style={{ width: `${v}%`, background: RC[k] }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Local TreeSHAP Drivers */}
+                {Array.isArray(riskObj.top_drivers) && riskObj.top_drivers.length > 0 && (
+                  <div className="pt-2 border-t border-slate-800 space-y-2">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      Top Local TreeSHAP Drivers
+                    </div>
+                    {riskObj.top_drivers.map((drv: any) => (
+                      <div
+                        key={drv.feature}
+                        className="flex items-center justify-between text-xs rounded-lg bg-slate-900/70 px-3 py-1.5"
+                      >
+                        <span className="text-slate-300">{drv.label}</span>
+                        <span
+                          className={`font-mono font-semibold tabular-nums ${
+                            drv.direction === "increases_risk" ? "text-red-400" : "text-teal-300"
+                          }`}
+                        >
+                          {drv.impact > 0 ? `+${drv.impact}` : drv.impact}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Recommendations */}
+                <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Clinical Action Plan
+                  </div>
+                  {(fullResult.recommendations ?? RECS[riskObj.risk_level] ?? RECS.Low).map(
+                    (rec: string) => (
+                      <div key={rec} className="flex items-start gap-2 text-xs text-slate-200">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-teal-400 shrink-0 mt-0.5" />
+                        <span>{rec}</span>
+                      </div>
+                    )
+                  )}
+                </div>
               </div>
-              <div style={{ color:"white", fontWeight:600, marginBottom:8 }}>XGBoost + LightGBM + RF Ensemble</div>
-              <div style={{ color:"#64748b", fontSize:13 }}>Fill in the child profile and click Predict</div>
-              <div style={{ color:"#475569", fontSize:11, marginTop:8 }}>Trained on 5,000 Karnataka records</div>
+
+              {/* 7 Deficiency Screenings */}
+              {defs && (
+                <div className="surface-card p-5 space-y-3">
+                  <h3 className="text-sm font-semibold text-white">
+                    Calibrated Deficiency Screening (7 Models)
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {Object.entries(defs).map(([k, v]: any) => (
+                      <div
+                        key={k}
+                        className="rounded-xl bg-slate-900/70 border border-slate-800 p-3 flex items-center justify-between"
+                      >
+                        <div>
+                          <div className="text-xs font-medium text-white capitalize">
+                            {k.replace(/_/g, " ")}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {v.category === "anthropometric"
+                              ? "WHO Anthropometry"
+                              : "Micronutrient Screen"}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div
+                            className={`text-sm font-bold tabular-nums ${
+                              v.predicted ? "text-red-400" : "text-teal-300"
+                            }`}
+                          >
+                            {v.probability}%
+                          </div>
+                          <div className="text-[10px] text-slate-500 tabular-nums">
+                            {v.predicted ? "Flagged" : "Clear"}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="surface-card p-10 text-center space-y-2">
+              <Brain className="w-10 h-10 text-teal-500/40 mx-auto" />
+              <div className="text-sm font-semibold text-slate-300">
+                Enter Child Measurements &amp; Assess
+              </div>
+              <p className="text-xs text-slate-500">
+                Computes exact WHO LMS Z-scores, ensemble risk score, 7 deficiency flags, and TreeSHAP explanation.
+              </p>
             </div>
           )}
         </div>
