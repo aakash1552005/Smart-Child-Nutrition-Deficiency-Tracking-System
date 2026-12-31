@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Activity, ArrowLeft, Loader2, ShieldCheck } from "lucide-react";
+import { Activity, ArrowLeft, Loader2, ShieldCheck } from "lucide-react";
 
 type AuthMode = "signin" | "signup" | "forgot";
 
@@ -12,8 +12,8 @@ function easeInOutCubic(t: number): number {
 }
 
 /**
- * Generates an organic wavy SVG curtain path sweeping across the split card
- * (inspired by the fluid dual-sine curtain transition in Orbis).
+ * Generates an organic dual-sine wavy SVG curtain path sweeping across the split card
+ * matching the exact fluid wave transition in Orbis.
  */
 function buildWaveCurtainPath(
   progress: number,
@@ -23,8 +23,6 @@ function buildWaveCurtainPath(
   const w = 1000;
   const h = 640;
   const steps = 28;
-
-  // Bell curve peaks smoothly at mid-sweep so the organic wave bulges naturally
   const bell = Math.sin(progress * Math.PI);
   const edgeBase =
     direction === "ltr"
@@ -32,8 +30,8 @@ function buildWaveCurtainPath(
       : w + 120 - progress * (w + 240);
 
   const edgeX = (yNorm: number) => {
-    const primary = Math.sin(yNorm * Math.PI * 2.1 + phase) * 58 * bell;
-    const secondary = Math.sin(yNorm * Math.PI * 3.8 - phase * 0.7) * 26 * bell;
+    const primary = Math.sin(yNorm * Math.PI * 2.0 + phase) * 62 * bell;
+    const secondary = Math.sin(yNorm * Math.PI * 3.6 - phase * 0.7) * 28 * bell;
     return edgeBase + primary + secondary;
   };
 
@@ -56,43 +54,49 @@ function buildWaveCurtainPath(
   return d;
 }
 
-function FloatingOrbs() {
+function FloatingBlueOrbs({ isSignup }: { isSignup: boolean }) {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-      {/* Large glossy foreground sphere */}
+      {/* Large glossy royal-blue 3D sphere */}
       <div
-        className="orb-float-slow absolute -bottom-16 -right-12 w-56 h-56 rounded-full"
+        className={`orb-float-slow absolute -bottom-16 w-60 h-60 rounded-full ${
+          isSignup ? "-left-10" : "-right-10"
+        }`}
         style={{
           background:
-            "radial-gradient(circle at 32% 28%, rgba(255,255,255,0.52) 0%, rgba(45,212,191,0.45) 26%, rgba(13,148,136,0.92) 64%, rgba(6,78,59,0.98) 100%)",
+            "radial-gradient(circle at 32% 26%, #93c5fd 0%, #3b82f6 28%, #1d4ed8 64%, #172554 100%)",
           boxShadow:
-            "inset -18px -22px 36px rgba(2,44,34,0.65), 0 24px 48px rgba(4,47,46,0.45)",
+            "inset -20px -24px 40px rgba(15,23,42,0.55), 0 26px 52px rgba(15,23,42,0.4)",
         }}
       />
-      {/* Medium translucent floating sphere */}
+      {/* Medium glossy sphere */}
       <div
-        className="orb-float-reverse absolute top-16 -left-10 w-36 h-36 rounded-full opacity-90"
+        className={`orb-float-reverse absolute top-14 w-36 h-36 rounded-full opacity-95 ${
+          isSignup ? "-right-8" : "-left-8"
+        }`}
         style={{
           background:
-            "radial-gradient(circle at 30% 30%, rgba(255,255,255,0.55) 0%, rgba(125,211,252,0.4) 30%, rgba(14,116,144,0.88) 72%, rgba(8,51,68,0.95) 100%)",
+            "radial-gradient(circle at 30% 28%, #bfdbfe 0%, #60a5fa 28%, #2563eb 68%, #1e3a8a 100%)",
           boxShadow:
-            "inset -12px -14px 28px rgba(8,51,68,0.55), 0 18px 34px rgba(8,51,68,0.35)",
+            "inset -12px -14px 28px rgba(15,23,42,0.48), 0 18px 34px rgba(15,23,42,0.3)",
         }}
       />
-      {/* Small accent bubble */}
+      {/* Small floating accent sphere */}
       <div
-        className="orb-float-slow absolute top-1/2 right-12 w-12 h-12 rounded-full opacity-80"
+        className={`orb-float-slow absolute bottom-28 w-14 h-14 rounded-full opacity-90 ${
+          isSignup ? "right-10" : "left-10"
+        }`}
         style={{
-          animationDelay: "1.4s",
+          animationDelay: "1.2s",
           background:
-            "radial-gradient(circle at 35% 30%, rgba(255,255,255,0.75) 0%, rgba(94,234,212,0.55) 45%, rgba(15,118,110,0.85) 100%)",
-          boxShadow: "0 10px 24px rgba(4,47,46,0.35)",
+            "radial-gradient(circle at 35% 30%, #dbeafe 0%, #60a5fa 42%, #1d4ed8 100%)",
+          boxShadow: "0 12px 24px rgba(15,23,42,0.32)",
         }}
       />
-      {/* Ambient highlight wash */}
+      {/* Soft top blue highlight */}
       <div
-        className="absolute -top-20 right-0 w-72 h-72 rounded-full blur-3xl opacity-25"
-        style={{ background: "radial-gradient(circle, #5eead4 0%, transparent 70%)" }}
+        className="absolute -top-24 right-4 w-72 h-72 rounded-full blur-3xl opacity-30"
+        style={{ background: "radial-gradient(circle, #93c5fd 0%, transparent 70%)" }}
       />
     </div>
   );
@@ -109,7 +113,6 @@ export default function AuthPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  // Wave curtain animation state
   const [waveActive, setWaveActive] = useState(false);
   const [wavePath, setWavePath] = useState("");
   const [formVisible, setFormVisible] = useState(true);
@@ -135,16 +138,11 @@ export default function AuthPage() {
     setError("");
     setSuccess("");
 
-    // Skip wave sweep for forgot-password subview or reduced motion users
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-    if (
-      prefersReduced ||
-      next === "forgot" ||
-      mode === "forgot"
-    ) {
+    if (prefersReduced || next === "forgot" || mode === "forgot") {
       setMode(next);
       return;
     }
@@ -166,8 +164,6 @@ export default function AuthPage() {
       const raw = Math.min(1, (now - start) / duration);
       const eased = easeInOutCubic(raw);
 
-      // Phase 1 (0 -> 0.5): wave sweeps across to cover the card
-      // Phase 2 (0.5 -> 1): wave retreats from the opposite side revealing swapped panels
       if (raw < 0.5) {
         const p = eased * 2;
         setWavePath(buildWaveCurtainPath(p, direction, phase));
@@ -256,73 +252,60 @@ export default function AuthPage() {
       className="min-h-screen flex items-center justify-center p-4 sm:p-6 md:p-10 relative overflow-hidden"
       style={{
         background:
-          "radial-gradient(circle at 18% 20%, rgba(20,184,166,0.22) 0%, transparent 45%), radial-gradient(circle at 82% 85%, rgba(2,132,199,0.20) 0%, transparent 45%), #071022",
+          "radial-gradient(circle at 20% 20%, rgba(59,130,246,0.28) 0%, transparent 45%), radial-gradient(circle at 80% 80%, rgba(30,64,175,0.32) 0%, transparent 48%), linear-gradient(135deg, #0b1938 0%, #172f66 52%, #0c1d44 100%)",
       }}
     >
-      {/* Subtle outer ambient grid */}
-      <div
-        className="pointer-events-none absolute inset-0 opacity-[0.04]"
-        style={{
-          backgroundImage:
-            "linear-gradient(to right, #94a3b8 1px, transparent 1px), linear-gradient(to bottom, #94a3b8 1px, transparent 1px)",
-          backgroundSize: "40px 40px",
-        }}
-        aria-hidden="true"
-      />
-
-      {/* Centered Split-Panel Card */}
-      <div className="relative w-full max-w-[940px] min-h-[580px] rounded-[28px] bg-white shadow-[0_32px_90px_rgba(0,0,0,0.55)] overflow-hidden grid grid-cols-1 lg:grid-cols-2">
-        {/* Hero Panel (swaps side smoothly between Sign In & Create Account) */}
+      {/* Centered Orbis-style Split Card */}
+      <div className="relative w-full max-w-[920px] min-h-[560px] rounded-[24px] bg-white shadow-[0_30px_85px_rgba(7,16,42,0.55)] overflow-hidden grid grid-cols-1 lg:grid-cols-2">
+        {/* Royal Blue Hero Panel */}
         <div
           className={`relative flex flex-col justify-between p-8 sm:p-10 lg:p-12 text-white overflow-hidden transition-all duration-300 ${
             isSignup ? "lg:order-2" : "lg:order-1"
           }`}
           style={{
-            background:
-              "linear-gradient(145deg, #0f766e 0%, #0d9488 46%, #0369a1 100%)",
+            background: "linear-gradient(145deg, #1d4ed8 0%, #2563eb 52%, #1e40af 100%)",
           }}
         >
-          <FloatingOrbs />
+          <FloatingBlueOrbs isSignup={isSignup} />
 
-          <div className="relative z-10 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-white/15 backdrop-blur-md border border-white/25 flex items-center justify-center shadow-lg">
-              <Activity size={20} className="text-white" />
+          {/* Top Brand */}
+          <div className="relative z-10 flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-full bg-white/20 backdrop-blur-md border border-white/30 flex items-center justify-center">
+              <Activity size={16} className="text-white" />
             </div>
-            <div>
-              <div className="font-bold text-base tracking-tight leading-tight">CNIT Portal</div>
-              <div className="text-[11px] text-teal-100/85 font-mono">Karnataka WCD Dept.</div>
-            </div>
+            <span className="font-bold text-base tracking-tight">CNIT Portal</span>
           </div>
 
+          {/* Main Hero Headline */}
           <div className="relative z-10 my-10 lg:my-0">
-            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight uppercase">
+            <h1 className="text-3xl sm:text-[40px] font-extrabold tracking-tight leading-[1.08] uppercase">
               {isSignup ? "Hello, friend" : "Welcome back"}
             </h1>
-            <p className="text-teal-50/90 text-sm font-medium mt-2 tracking-wide">
+            <p className="text-blue-100/95 text-xs font-semibold tracking-[0.14em] uppercase mt-2.5">
               {isSignup
-                ? "Start monitoring child health outcomes together"
-                : "Your district nutrition command center, in one place"}
+                ? "Start monitoring your district"
+                : "Your district's work, in one place"}
             </p>
-            <p className="text-teal-100/75 text-xs leading-relaxed mt-4 max-w-xs">
+            <p className="text-blue-100/80 text-xs leading-relaxed mt-4 max-w-[290px]">
               {isSignup
-                ? "Register your WCD officer account for WHO LMS clinical risk scoring, longitudinal growth curves, and real-time triage across Karnataka."
-                : "Track 5,000+ child health records, MUAC/WHO Z-scores, welfare scheme coverage, and 6-month cohort forecasts securely."}
+                ? "Join Karnataka WCD teams tracking WHO growth standards, MUAC screening, and child nutrition interventions."
+                : "Pick up where you left off. All 5,000+ records, risk assessments, and forecasts are right where you left them."}
             </p>
 
-            <div className="mt-6 hidden lg:block">
+            <div className="mt-7 hidden lg:block">
               <button
                 type="button"
                 onClick={() => switchModeWithWave(isSignup ? "signin" : "signup")}
-                className="px-6 py-2.5 rounded-full border border-white/60 text-xs font-semibold tracking-wide text-white hover:bg-white hover:text-teal-800 transition-colors"
+                className="px-6 py-2.5 rounded-full border border-white/70 text-xs font-semibold tracking-wide text-white hover:bg-white hover:text-blue-700 transition-colors"
               >
                 {isSignup ? "Sign In" : "Create Account"}
               </button>
             </div>
           </div>
 
-          <div className="relative z-10 flex items-center gap-2 text-[11px] text-teal-100/75">
+          <div className="relative z-10 flex items-center gap-2 text-[11px] text-blue-100/80">
             <ShieldCheck size={14} className="shrink-0" />
-            <span>Protected by District Row-Level Security</span>
+            <span>Karnataka WCD Dept. · District RLS Secured</span>
           </div>
         </div>
 
@@ -333,13 +316,13 @@ export default function AuthPage() {
           }`}
         >
           <div
-            className={`w-full max-w-[360px] mx-auto transition-all duration-300 ${
+            className={`w-full max-w-[350px] mx-auto transition-all duration-300 ${
               formVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2"
             }`}
           >
-            {/* Mobile Branded Mode Switch */}
+            {/* Mobile Switch Tabs */}
             {mode !== "forgot" && (
-              <div className="flex lg:hidden bg-slate-100 rounded-xl p-1 mb-6">
+              <div className="flex lg:hidden bg-blue-50 rounded-xl p-1 mb-6">
                 {(["signin", "signup"] as const).map((m) => (
                   <button
                     key={m}
@@ -347,8 +330,8 @@ export default function AuthPage() {
                     onClick={() => switchModeWithWave(m)}
                     className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-all ${
                       mode === m
-                        ? "bg-teal-600 text-white shadow-sm"
-                        : "text-slate-500 hover:text-slate-800"
+                        ? "bg-blue-600 text-white shadow-sm"
+                        : "text-blue-700 hover:text-blue-900"
                     }`}
                   >
                     {m === "signin" ? "Sign In" : "Create Account"}
@@ -361,22 +344,22 @@ export default function AuthPage() {
               <button
                 type="button"
                 onClick={() => switchModeWithWave("signin")}
-                className="inline-flex items-center gap-1.5 text-xs text-teal-700 hover:text-teal-800 font-semibold mb-5"
+                className="inline-flex items-center gap-1.5 text-xs text-blue-700 hover:text-blue-800 font-semibold mb-5"
               >
                 <ArrowLeft size={14} /> Back to Sign In
               </button>
             ) : (
-              <div className="hidden lg:flex items-center gap-2 mb-6">
-                <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-teal-600 to-sky-600 flex items-center justify-center">
+              <div className="hidden lg:flex items-center gap-2 mb-5">
+                <div className="w-7 h-7 rounded-full bg-blue-600 flex items-center justify-center">
                   <Activity size={14} className="text-white" />
                 </div>
-                <span className="text-sm font-bold text-slate-800 tracking-tight">
-                  Karnataka CNIT
+                <span className="text-sm font-bold text-slate-900 tracking-tight">
+                  CNIT Portal
                 </span>
               </div>
             )}
 
-            <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+            <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
               {mode === "signin"
                 ? "Sign in"
                 : mode === "signup"
@@ -385,10 +368,10 @@ export default function AuthPage() {
             </h2>
             <p className="text-xs text-slate-500 mt-1 mb-6">
               {mode === "signin"
-                ? "Enter your officer credentials to access the portal"
+                ? "Welcome back — pick up where you left off."
                 : mode === "signup"
-                  ? "Fill in your details to request portal access"
-                  : "Enter your registered email to receive a reset link"}
+                  ? "Register for Karnataka CNIT portal access."
+                  : "Enter your registered email to receive a reset link."}
             </p>
 
             {error && (
@@ -402,7 +385,7 @@ export default function AuthPage() {
             {success && (
               <div
                 role="status"
-                className="mb-4 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-xs text-teal-800 font-medium"
+                className="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-800 font-medium"
               >
                 {success}
               </div>
@@ -413,7 +396,7 @@ export default function AuthPage() {
                 <div>
                   <label
                     htmlFor="auth-fullname"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    className="block text-xs font-medium text-slate-600 mb-1.5"
                   >
                     Full Name
                   </label>
@@ -424,7 +407,7 @@ export default function AuthPage() {
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Your full name"
                     required
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-4 focus:ring-teal-500/15 transition-all"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-4 focus:ring-blue-500/15 transition-all"
                   />
                 </div>
               )}
@@ -432,7 +415,7 @@ export default function AuthPage() {
               <div>
                 <label
                   htmlFor="auth-email"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  className="block text-xs font-medium text-slate-600 mb-1.5"
                 >
                   Email Address
                 </label>
@@ -441,9 +424,9 @@ export default function AuthPage() {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="officer@wcd.karnataka.gov.in"
+                  placeholder="you@wcd.karnataka.gov.in"
                   required
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-4 focus:ring-teal-500/15 transition-all"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-4 focus:ring-blue-500/15 transition-all"
                 />
               </div>
 
@@ -451,7 +434,7 @@ export default function AuthPage() {
                 <div>
                   <label
                     htmlFor="auth-password"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    className="block text-xs font-medium text-slate-600 mb-1.5"
                   >
                     Password
                   </label>
@@ -463,15 +446,15 @@ export default function AuthPage() {
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Your password"
                       required
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-3.5 pr-11 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-4 focus:ring-teal-500/15 transition-all"
+                      className="w-full rounded-lg border border-slate-200 bg-white pl-3.5 pr-16 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-4 focus:ring-blue-500/15 transition-all"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPw((v) => !v)}
                       aria-label={showPw ? "Hide password" : "Show password"}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-teal-700 transition-colors"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400 hover:text-blue-700 transition-colors"
                     >
-                      {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                      {showPw ? "Hide" : "Show"}
                     </button>
                   </div>
                 </div>
@@ -485,14 +468,14 @@ export default function AuthPage() {
                       type="checkbox"
                       checked={rememberMe}
                       onChange={(e) => setRememberMe(e.target.checked)}
-                      className="rounded border-slate-300 text-teal-600 accent-teal-600"
+                      className="rounded border-slate-300 text-blue-600 accent-blue-600"
                     />
                     Remember me
                   </label>
                   <button
                     type="button"
                     onClick={() => switchModeWithWave("forgot")}
-                    className="font-semibold text-teal-700 hover:text-teal-800"
+                    className="font-semibold text-blue-700 hover:text-blue-800"
                   >
                     Forgot password?
                   </button>
@@ -502,18 +485,15 @@ export default function AuthPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full rounded-xl py-3 text-sm font-semibold text-white shadow-lg shadow-teal-600/25 hover:brightness-105 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-70"
-                style={{
-                  background: "linear-gradient(135deg, #0d9488 0%, #0284c7 100%)",
-                }}
+                className="w-full rounded-lg py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 active:scale-[0.99] shadow-md shadow-blue-600/25 transition-all flex items-center justify-center gap-2 disabled:opacity-70"
               >
                 {loading && <Loader2 size={16} className="animate-spin" />}
                 {loading
                   ? "Please wait..."
                   : mode === "signin"
-                    ? "Sign In"
+                    ? "Sign in"
                     : mode === "signup"
-                      ? "Create Account"
+                      ? "Create account"
                       : "Send Reset Link"}
               </button>
             </form>
@@ -526,7 +506,7 @@ export default function AuthPage() {
                     <button
                       type="button"
                       onClick={() => switchModeWithWave("signup")}
-                      className="font-semibold text-teal-700 hover:underline"
+                      className="font-semibold text-blue-700 hover:underline"
                     >
                       Sign up
                     </button>
@@ -537,7 +517,7 @@ export default function AuthPage() {
                     <button
                       type="button"
                       onClick={() => switchModeWithWave("signin")}
-                      className="font-semibold text-teal-700 hover:underline"
+                      className="font-semibold text-blue-700 hover:underline"
                     >
                       Sign in
                     </button>
@@ -548,7 +528,7 @@ export default function AuthPage() {
           </div>
         </div>
 
-        {/* Fluid Organic SVG Wave Curtain Overlay */}
+        {/* Fluid Organic Royal-Blue SVG Wave Curtain Overlay */}
         {waveActive && (
           <svg
             className="pointer-events-none absolute inset-0 z-30 h-full w-full"
@@ -557,13 +537,13 @@ export default function AuthPage() {
             aria-hidden="true"
           >
             <defs>
-              <linearGradient id="cnitWaveGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#0f766e" />
-                <stop offset="50%" stopColor="#0d9488" />
-                <stop offset="100%" stopColor="#0369a1" />
+              <linearGradient id="orbisBlueWave" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#1d4ed8" />
+                <stop offset="52%" stopColor="#2563eb" />
+                <stop offset="100%" stopColor="#1e40af" />
               </linearGradient>
             </defs>
-            <path d={wavePath} fill="url(#cnitWaveGrad)" />
+            <path d={wavePath} fill="url(#orbisBlueWave)" />
           </svg>
         )}
       </div>
