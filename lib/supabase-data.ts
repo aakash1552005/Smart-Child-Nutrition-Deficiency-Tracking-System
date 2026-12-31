@@ -535,3 +535,86 @@ export async function fetchProfiles() {
     .order("created_at", { ascending: false });
   return { data: data ?? [], error };
 }
+
+export type StaffRole = "state_admin" | "district_officer" | "analyst" | "viewer";
+
+export type AdminUsersPayload =
+  | {
+      action: "invite";
+      email: string;
+      full_name: string;
+      role: StaffRole;
+      district?: string | null;
+    }
+  | {
+      action: "update_role";
+      user_id: string;
+      role: StaffRole;
+      district?: string | null;
+    }
+  | {
+      action: "toggle_active";
+      user_id: string;
+      active: boolean;
+    };
+
+async function extractEdgeError(error: unknown, fallback: string): Promise<string> {
+  if (!error || typeof error !== "object") return fallback;
+  const errObj = error as { message?: string; context?: Response };
+  if (errObj.context && typeof errObj.context.json === "function") {
+    try {
+      const body = await errObj.context.clone().json();
+      if (body?.error) return String(body.error);
+    } catch {
+      // Ignore parse failures and fall back to message
+    }
+  }
+  return errObj.message || fallback;
+}
+
+export async function invokeAdminUsers(payload: AdminUsersPayload): Promise<{
+  ok: boolean;
+  user_id?: string;
+  error?: string;
+}> {
+  const supabase = createClient();
+  const { data, error } = await supabase.functions.invoke("admin-users", {
+    body: payload,
+  });
+  if (error) {
+    return { ok: false, error: await extractEdgeError(error, "Failed to invoke admin-users Edge Function.") };
+  }
+  if (data?.error) {
+    return { ok: false, error: String(data.error) };
+  }
+  return { ok: true, user_id: data?.user_id };
+}
+
+export async function triggerHighRiskAlert(payload: {
+  child_id?: string;
+  district?: string;
+  risk_label?: string;
+  alert_email?: string;
+  test?: boolean;
+}): Promise<{
+  ok: boolean;
+  target_email?: string;
+  delivery?: string;
+  error?: string;
+}> {
+  const supabase = createClient();
+  const { data, error } = await supabase.functions.invoke("high-risk-alert", {
+    body: payload,
+  });
+  if (error) {
+    return { ok: false, error: await extractEdgeError(error, "Failed to invoke high-risk-alert Edge Function.") };
+  }
+  if (data?.error) {
+    return { ok: false, error: String(data.error) };
+  }
+  return {
+    ok: true,
+    target_email: data?.target_email,
+    delivery: data?.delivery,
+  };
+}

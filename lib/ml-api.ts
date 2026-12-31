@@ -31,6 +31,8 @@ export interface RiskPredictPayload {
   waz?: number;
   haz?: number;
   whz?: number;
+  high_risk_threshold?: number;
+  medium_risk_threshold?: number;
 }
 
 export interface ShapDriver {
@@ -43,6 +45,7 @@ export interface ShapDriver {
 export interface RiskResult {
   risk_level: "Low" | "Medium" | "High";
   risk_code: number;
+  threshold_policy?: "calibrated_argmax" | "system_settings_override";
   confidence: number;
   probabilities: Record<"Low" | "Medium" | "High", number>;
   top_drivers?: ShapDriver[];

@@ -14,6 +14,8 @@ import {
   AlertTriangle,
   ChevronRight,
   Activity,
+  Send,
+  UserPlus,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase";
 import { checkHealth, predictFull } from "@/lib/ml-api";
@@ -23,8 +25,11 @@ import {
   fetchOverviewMetrics,
   fetchProfiles,
   fetchSystemSettings,
+  invokeAdminUsers,
   logAudit,
+  triggerHighRiskAlert,
   updateSystemSettings,
+  type StaffRole,
 } from "@/lib/supabase-data";
 import { useDashboardContext } from "@/components/dashboard/DashboardContext";
 
@@ -378,18 +383,30 @@ function ExportTab() {
 }
 
 function UsersTab() {
+  const queryClient = useQueryClient();
   const { data, isLoading, error } = useQuery({
     queryKey: ["admin-profiles"],
     queryFn: fetchProfiles,
     retry: 0,
   });
-  const [currentUser, setCurrentUser] = useState<{ email?: string; role?: string } | null>(null);
+  const [currentUser, setCurrentUser] = useState<{
+    id?: string;
+    email?: string;
+    role?: string;
+  } | null>(null);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteName, setInviteName] = useState("");
+  const [inviteRole, setInviteRole] = useState<StaffRole>("district_officer");
+  const [inviteDistrict, setInviteDistrict] = useState<string>(KARNATAKA_DISTRICTS[0]);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     const supabase = createClient();
     supabase.auth.getUser().then(({ data: res }) => {
       if (res.user) {
         setCurrentUser({
+          id: res.user.id,
           email: res.user.email,
           role: String(res.user.app_metadata?.role || "district_officer"),
         });
@@ -397,15 +414,87 @@ function UsersTab() {
     });
   }, []);
 
+  const isAdmin = currentUser?.role === "state_admin";
   const profiles = data?.data ?? [];
+
+  async function handleInvite(e: React.FormEvent) {
+    e.preventDefault();
+    setActionMsg(null);
+    setBusyId("invite");
+    const res = await invokeAdminUsers({
+      action: "invite",
+      email: inviteEmail.trim(),
+      full_name: inviteName.trim() || "Portal Staff",
+      role: inviteRole,
+      district: inviteRole === "state_admin" ? null : inviteDistrict,
+    });
+    setBusyId(null);
+    if (!res.ok) {
+      setActionMsg({
+        ok: false,
+        text: `${res.error || "Invite failed."} (Deploy via: npx supabase functions deploy admin-users)`,
+      });
+      return;
+    }
+    setActionMsg({ ok: true, text: `Invited ${inviteEmail.trim()} as ${inviteRole}.` });
+    setInviteEmail("");
+    setInviteName("");
+    await queryClient.invalidateQueries({ queryKey: ["admin-profiles"] });
+    await queryClient.invalidateQueries({ queryKey: ["audit-logs"] });
+  }
+
+  async function handleRoleChange(userId: string, role: StaffRole, district: string | null) {
+    setActionMsg(null);
+    setBusyId(userId);
+    const res = await invokeAdminUsers({
+      action: "update_role",
+      user_id: userId,
+      role,
+      district: role === "state_admin" ? null : district || KARNATAKA_DISTRICTS[0],
+    });
+    setBusyId(null);
+    if (!res.ok) {
+      setActionMsg({
+        ok: false,
+        text: `${res.error || "Role update failed."} (Ensure admin-users Edge Function is deployed.)`,
+      });
+      return;
+    }
+    setActionMsg({ ok: true, text: "Updated staff role & district claims." });
+    await queryClient.invalidateQueries({ queryKey: ["admin-profiles"] });
+    await queryClient.invalidateQueries({ queryKey: ["audit-logs"] });
+  }
+
+  async function handleToggleActive(userId: string, nextActive: boolean) {
+    setActionMsg(null);
+    setBusyId(userId);
+    const res = await invokeAdminUsers({
+      action: "toggle_active",
+      user_id: userId,
+      active: nextActive,
+    });
+    setBusyId(null);
+    if (!res.ok) {
+      setActionMsg({ ok: false, text: res.error || "Status update failed." });
+      return;
+    }
+    setActionMsg({
+      ok: true,
+      text: nextActive ? "Reactivated staff account." : "Deactivated staff account.",
+    });
+    await queryClient.invalidateQueries({ queryKey: ["admin-profiles"] });
+    await queryClient.invalidateQueries({ queryKey: ["audit-logs"] });
+  }
 
   return (
     <div className="space-y-4">
       <div>
         <h2 className="text-base font-bold text-white">Staff Profiles &amp; District RBAC</h2>
         <p className="text-xs text-slate-400">
-          Backed by <code className="text-teal-300">public.profiles</code> and JWT{" "}
-          <code className="text-teal-300">app_metadata</code> district RLS. New Auth invites require a server-side Supabase Edge Function so <code className="text-slate-300">service_role</code> never touches the browser.
+          Backed by <code className="text-teal-300">public.profiles</code>, JWT{" "}
+          <code className="text-teal-300">app_metadata</code> district RLS, and the{" "}
+          <code className="text-teal-300">admin-users</code> Edge Function (keeping{" "}
+          <code className="text-slate-300">service_role</code> strictly server-side).
         </p>
       </div>
 
@@ -421,13 +510,115 @@ function UsersTab() {
         </div>
       )}
 
+      {actionMsg && (
+        <div
+          className={`rounded-xl border p-3 text-xs ${
+            actionMsg.ok
+              ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-200"
+              : "border-amber-500/25 bg-amber-500/10 text-amber-200"
+          }`}
+        >
+          {actionMsg.text}
+        </div>
+      )}
+
       {Boolean(error || data?.error) && (
         <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-4 text-xs text-amber-200">
           Apply <code className="font-mono">supabase/migrations/20261231000000_startup_rpcs_and_ops.sql</code> in Supabase SQL Editor to enable the <code className="font-mono">profiles</code> table.
         </div>
       )}
 
-      <div className="surface-card overflow-hidden">
+      {/* Invite Staff Panel (state_admin only) */}
+      <form onSubmit={handleInvite} className="surface-card p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-xs font-semibold text-white">
+            <UserPlus className="w-4 h-4 text-teal-400" /> Invite Staff Officer via Edge Function
+          </div>
+          {!isAdmin && (
+            <span className="text-[11px] text-slate-400">
+              Requires <code className="text-teal-300">state_admin</code> role
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div>
+            <label htmlFor="invite-name" className="block text-[11px] text-slate-400 mb-1">
+              Full Name
+            </label>
+            <input
+              id="invite-name"
+              type="text"
+              value={inviteName}
+              onChange={(e) => setInviteName(e.target.value)}
+              placeholder="Officer name"
+              disabled={!isAdmin || busyId === "invite"}
+              className="input-field w-full rounded-lg px-3 py-2 text-xs disabled:opacity-50"
+            />
+          </div>
+          <div>
+            <label htmlFor="invite-email" className="block text-[11px] text-slate-400 mb-1">
+              Work Email
+            </label>
+            <input
+              id="invite-email"
+              type="email"
+              required
+              value={inviteEmail}
+              onChange={(e) => setInviteEmail(e.target.value)}
+              placeholder="officer@wcd.karnataka.gov.in"
+              disabled={!isAdmin || busyId === "invite"}
+              className="input-field w-full rounded-lg px-3 py-2 text-xs disabled:opacity-50"
+            />
+          </div>
+          <div>
+            <label htmlFor="invite-role" className="block text-[11px] text-slate-400 mb-1">
+              Role
+            </label>
+            <select
+              id="invite-role"
+              value={inviteRole}
+              onChange={(e) => setInviteRole(e.target.value as StaffRole)}
+              disabled={!isAdmin || busyId === "invite"}
+              className="input-field w-full rounded-lg px-3 py-2 text-xs disabled:opacity-50"
+            >
+              <option value="district_officer">district_officer</option>
+              <option value="analyst">analyst</option>
+              <option value="viewer">viewer</option>
+              <option value="state_admin">state_admin</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="invite-district" className="block text-[11px] text-slate-400 mb-1">
+              District Scope
+            </label>
+            <select
+              id="invite-district"
+              value={inviteRole === "state_admin" ? "" : inviteDistrict}
+              onChange={(e) => setInviteDistrict(e.target.value)}
+              disabled={!isAdmin || inviteRole === "state_admin" || busyId === "invite"}
+              className="input-field w-full rounded-lg px-3 py-2 text-xs disabled:opacity-50"
+            >
+              {inviteRole === "state_admin" && <option value="">Statewide</option>}
+              {KARNATAKA_DISTRICTS.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={!isAdmin || busyId === "invite"}
+            className="btn-primary px-4 py-2 rounded-lg text-xs disabled:opacity-50"
+          >
+            {busyId === "invite" ? "Inviting..." : "Send Staff Invite"}
+          </button>
+        </div>
+      </form>
+
+      <div className="surface-card overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead className="border-b border-slate-800 text-[10px] uppercase text-slate-500">
             <tr>
@@ -435,40 +626,102 @@ function UsersTab() {
               <th className="py-2.5 px-4">Role</th>
               <th className="py-2.5 px-4">District</th>
               <th className="py-2.5 px-4">Status</th>
+              <th className="py-2.5 px-4 text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={4} className="py-8 text-center text-slate-500">
+                <td colSpan={5} className="py-8 text-center text-slate-500">
                   Loading profiles...
                 </td>
               </tr>
             ) : profiles.length === 0 ? (
               <tr>
-                <td colSpan={4} className="py-8 text-center text-slate-500">
+                <td colSpan={5} className="py-8 text-center text-slate-500">
                   No staff rows found in <code className="font-mono">public.profiles</code> yet.
                 </td>
               </tr>
             ) : (
-              profiles.map((u: any) => (
-                <tr key={u.id} className="border-b border-slate-800/40">
-                  <td className="py-2.5 px-4">
-                    <div className="font-medium text-white">{u.full_name}</div>
-                    <div className="text-[11px] text-slate-400">{u.email}</div>
-                  </td>
-                  <td className="py-2.5 px-4 text-slate-300">{u.role}</td>
-                  <td className="py-2.5 px-4 text-slate-300">{u.district || "Statewide"}</td>
-                  <td className="py-2.5 px-4">
-                    <Badge
-                      color={u.active ? "#34d399" : "#f87171"}
-                      bg={u.active ? "rgba(52,211,153,0.1)" : "rgba(248,113,113,0.1)"}
-                    >
-                      {u.active ? "Active" : "Inactive"}
-                    </Badge>
-                  </td>
-                </tr>
-              ))
+              profiles.map((u: any) => {
+                const isSelf = u.id === currentUser?.id;
+                const rowBusy = busyId === u.id;
+                return (
+                  <tr key={u.id} className="border-b border-slate-800/40">
+                    <td className="py-2.5 px-4">
+                      <div className="font-medium text-white">{u.full_name}</div>
+                      <div className="text-[11px] text-slate-400">{u.email}</div>
+                    </td>
+                    <td className="py-2.5 px-4">
+                      {isAdmin && !isSelf ? (
+                        <select
+                          aria-label={`Role for ${u.email}`}
+                          value={u.role}
+                          disabled={rowBusy}
+                          onChange={(e) =>
+                            handleRoleChange(u.id, e.target.value as StaffRole, u.district)
+                          }
+                          className="input-field rounded-md px-2 py-1 text-xs"
+                        >
+                          <option value="state_admin">state_admin</option>
+                          <option value="district_officer">district_officer</option>
+                          <option value="analyst">analyst</option>
+                          <option value="viewer">viewer</option>
+                        </select>
+                      ) : (
+                        <span className="text-slate-300">{u.role}</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-4">
+                      {isAdmin && !isSelf && u.role !== "state_admin" ? (
+                        <select
+                          aria-label={`District for ${u.email}`}
+                          value={u.district || KARNATAKA_DISTRICTS[0]}
+                          disabled={rowBusy}
+                          onChange={(e) => handleRoleChange(u.id, u.role, e.target.value)}
+                          className="input-field rounded-md px-2 py-1 text-xs"
+                        >
+                          {KARNATAKA_DISTRICTS.map((d) => (
+                            <option key={d} value={d}>
+                              {d}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="text-slate-300">{u.district || "Statewide"}</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-4">
+                      <Badge
+                        color={u.active ? "#34d399" : "#f87171"}
+                        bg={u.active ? "rgba(52,211,153,0.1)" : "rgba(248,113,113,0.1)"}
+                      >
+                        {u.active ? "Active" : "Inactive"}
+                      </Badge>
+                    </td>
+                    <td className="py-2.5 px-4 text-right">
+                      {isAdmin && !isSelf ? (
+                        <button
+                          type="button"
+                          disabled={rowBusy}
+                          onClick={() => handleToggleActive(u.id, !u.active)}
+                          className={`px-2.5 py-1 rounded-md border text-[11px] font-medium disabled:opacity-50 ${
+                            u.active
+                              ? "border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-500/20"
+                              : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                          }`}
+                        >
+                          {rowBusy ? "..." : u.active ? "Deactivate" : "Reactivate"}
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-500">
+                          {isSelf ? "Current session" : "View only"}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
@@ -547,6 +800,11 @@ function AddChildTab() {
   const { districts } = useDashboardContext();
   const distOptions = districts.length > 0 ? districts : [...KARNATAKA_DISTRICTS];
   const queryClient = useQueryClient();
+  const { data: settingsRes } = useQuery({
+    queryKey: ["system-settings"],
+    queryFn: fetchSystemSettings,
+    retry: 0,
+  });
 
   const [ageMonths, setAgeMonths] = useState("24");
   const [gender, setGender] = useState("Female");
@@ -567,7 +825,11 @@ function AddChildTab() {
   const [wasting, setWasting] = useState("No");
   const [stunting, setStunting] = useState("No");
 
-  const [lastSaved, setLastSaved] = useState<{ id: string; risk: string } | null>(null);
+  const [lastSaved, setLastSaved] = useState<{
+    id: string;
+    risk: string;
+    alertNote?: string;
+  } | null>(null);
   const [status, setStatus] = useState<"idle" | "saving" | "done" | "error">("idle");
   const [errMsg, setErrMsg] = useState("");
 
@@ -624,6 +886,12 @@ function AddChildTab() {
           underweight: uw === "Yes" ? 1 : 0,
           wasting: wasting === "Yes" ? 1 : 0,
           stunting: stunting === "Yes" ? 1 : 0,
+          high_risk_threshold: settingsRes?.data?.high_risk_threshold
+            ? Number(settingsRes.data.high_risk_threshold)
+            : undefined,
+          medium_risk_threshold: settingsRes?.data?.medium_risk_threshold
+            ? Number(settingsRes.data.medium_risk_threshold)
+            : undefined,
         });
         bmi = ml.bmi ?? bmi;
         waz = ml.z_scores?.waz ?? 0;
@@ -669,8 +937,20 @@ function AddChildTab() {
       if (error) throw error;
 
       await logAudit("Add Child", `Registered ${child_id} (${riskLabel}) in ${district}`, child_id);
+      let alertNote = "";
+      if (riskLabel === "High Risk") {
+        const alertRes = await triggerHighRiskAlert({
+          child_id,
+          district,
+          risk_label: riskLabel,
+          alert_email: settingsRes?.data?.alert_email,
+        });
+        if (alertRes.ok) {
+          alertNote = ` · Alert logged for ${alertRes.target_email ?? "admin"}`;
+        }
+      }
       await queryClient.invalidateQueries();
-      setLastSaved({ id: child_id, risk: riskLabel });
+      setLastSaved({ id: child_id, risk: riskLabel, alertNote });
       setStatus("done");
     } catch (e: any) {
       setErrMsg(e?.message || "Insert failed.");
@@ -690,7 +970,10 @@ function AddChildTab() {
       {status === "done" && lastSaved && (
         <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-xs text-emerald-200 flex items-center gap-2">
           <Check className="w-4 h-4 text-emerald-400" />
-          Saved <strong>{lastSaved.id}</strong> classified as <strong>{lastSaved.risk}</strong>!
+          <span>
+            Saved <strong>{lastSaved.id}</strong> classified as <strong>{lastSaved.risk}</strong>
+            {lastSaved.alertNote}!
+          </span>
         </div>
       )}
 
@@ -868,6 +1151,7 @@ function AddChildTab() {
 }
 
 function SystemTab() {
+  const queryClient = useQueryClient();
   const { data } = useQuery({
     queryKey: ["system-settings"],
     queryFn: fetchSystemSettings,
@@ -879,6 +1163,7 @@ function SystemTab() {
   const [alertEmail, setAlertEmail] = useState("admin@wcd.karnataka.gov.in");
   const [syncInterval, setSyncInterval] = useState(24);
   const [msg, setMsg] = useState("");
+  const [testLoading, setTestLoading] = useState(false);
 
   useEffect(() => {
     if (data?.data) {
@@ -900,8 +1185,26 @@ function SystemTab() {
     if (error) {
       setMsg("Apply 20261231 SQL migration + ensure state_admin role to persist settings.");
     } else {
-      setMsg("Settings saved to Supabase system_settings.");
+      await queryClient.invalidateQueries({ queryKey: ["system-settings"] });
+      setMsg("Settings saved to Supabase system_settings (live across Risk Assessment & Add Child).");
     }
+  }
+
+  async function sendTestAlert() {
+    setMsg("");
+    setTestLoading(true);
+    const res = await triggerHighRiskAlert({ test: true, alert_email: alertEmail });
+    setTestLoading(false);
+    if (!res.ok) {
+      setMsg(
+        `${res.error || "Test alert failed."} (Deploy via: npx supabase functions deploy high-risk-alert)`
+      );
+      return;
+    }
+    setMsg(
+      `Test alert processed for ${res.target_email ?? alertEmail} (delivery: ${res.delivery ?? "audit_logged_only"}).`
+    );
+    await queryClient.invalidateQueries({ queryKey: ["audit-logs"] });
   }
 
   return (
@@ -922,10 +1225,11 @@ function SystemTab() {
       <div className="surface-card p-5 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs text-slate-300 mb-1 tabular-nums">
+            <label htmlFor="sys-high-risk" className="block text-xs text-slate-300 mb-1 tabular-nums">
               High Risk Threshold: <strong>{highRisk}</strong>
             </label>
             <input
+              id="sys-high-risk"
               type="range"
               min={0.5}
               max={0.95}
@@ -936,10 +1240,11 @@ function SystemTab() {
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-300 mb-1 tabular-nums">
+            <label htmlFor="sys-med-risk" className="block text-xs text-slate-300 mb-1 tabular-nums">
               Medium Risk Threshold: <strong>{medRisk}</strong>
             </label>
             <input
+              id="sys-med-risk"
               type="range"
               min={0.2}
               max={0.6}
@@ -950,16 +1255,23 @@ function SystemTab() {
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Alert Email</label>
+            <label htmlFor="sys-alert-email" className="block text-xs text-slate-400 mb-1">
+              Alert Email
+            </label>
             <input
+              id="sys-alert-email"
+              type="email"
               value={alertEmail}
               onChange={(e) => setAlertEmail(e.target.value)}
               className="input-field w-full rounded-lg px-3 py-2 text-xs"
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Sync Interval (hours)</label>
+            <label htmlFor="sys-sync-interval" className="block text-xs text-slate-400 mb-1">
+              Sync Interval (hours)
+            </label>
             <input
+              id="sys-sync-interval"
               type="number"
               value={syncInterval}
               onChange={(e) => setSyncInterval(parseInt(e.target.value, 10) || 24)}
@@ -978,13 +1290,24 @@ function SystemTab() {
             <Database className="w-4 h-4" /> Supabase Console <ChevronRight className="w-3.5 h-3.5" />
           </a>
 
-          <button
-            type="button"
-            onClick={saveSettings}
-            className="btn-primary px-5 py-2.5 rounded-xl text-xs"
-          >
-            Save Configuration
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={sendTestAlert}
+              disabled={testLoading}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 text-xs font-semibold disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {testLoading ? "Sending..." : "Send Test Alert"}
+            </button>
+            <button
+              type="button"
+              onClick={saveSettings}
+              className="btn-primary px-5 py-2.5 rounded-xl text-xs"
+            >
+              Save Configuration
+            </button>
+          </div>
         </div>
       </div>
     </div>

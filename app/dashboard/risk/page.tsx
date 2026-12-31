@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -10,6 +11,7 @@ import {
   Stethoscope,
 } from "lucide-react";
 import { predictFull } from "@/lib/ml-api";
+import { fetchSystemSettings } from "@/lib/supabase-data";
 import { useDashboardContext } from "@/components/dashboard/DashboardContext";
 import { KARNATAKA_DISTRICTS } from "@/lib/constants";
 
@@ -45,6 +47,13 @@ const RECS: Record<string, string[]> = {
 export default function RiskPage() {
   const { district: globalDist, districts } = useDashboardContext();
   const distOptions = districts.length > 0 ? districts : [...KARNATAKA_DISTRICTS];
+  const { data: settingsRes } = useQuery({
+    queryKey: ["system-settings"],
+    queryFn: fetchSystemSettings,
+    retry: 0,
+    staleTime: 60_000,
+  });
+  const sysSettings = settingsRes?.data;
 
   const [age, setAge] = useState("24");
   const [weight, setWeight] = useState("9.2");
@@ -144,6 +153,12 @@ export default function RiskPage() {
         underweight: uw ? 1 : 0,
         wasting: wasting ? 1 : 0,
         stunting: stunting ? 1 : 0,
+        high_risk_threshold: sysSettings?.high_risk_threshold
+          ? Number(sysSettings.high_risk_threshold)
+          : undefined,
+        medium_risk_threshold: sysSettings?.medium_risk_threshold
+          ? Number(sysSettings.medium_risk_threshold)
+          : undefined,
       });
       setFullResult(res);
       setApiMode("ml");
@@ -199,10 +214,11 @@ export default function RiskPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+              <label htmlFor="risk-age" className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
                 Age (months)
               </label>
               <input
+                id="risk-age"
                 type="number"
                 min={0}
                 max={60}
@@ -212,10 +228,11 @@ export default function RiskPage() {
               />
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+              <label htmlFor="risk-gender" className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
                 Sex
               </label>
               <select
+                id="risk-gender"
                 value={gender}
                 onChange={(e) => setGender(e.target.value)}
                 className="input-field w-full rounded-lg px-3 py-2 text-xs"
@@ -225,10 +242,11 @@ export default function RiskPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+              <label htmlFor="risk-weight" className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
                 Weight (kg)
               </label>
               <input
+                id="risk-weight"
                 type="number"
                 step="0.1"
                 value={weight}
@@ -237,10 +255,11 @@ export default function RiskPage() {
               />
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+              <label htmlFor="risk-height" className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
                 Height / Length (cm)
               </label>
               <input
+                id="risk-height"
                 type="number"
                 step="0.1"
                 value={height}
@@ -252,10 +271,11 @@ export default function RiskPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+              <label htmlFor="risk-district" className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
                 District
               </label>
               <select
+                id="risk-district"
                 value={district}
                 onChange={(e) => setDistrict(e.target.value)}
                 className="input-field w-full rounded-lg px-3 py-2 text-xs"
@@ -268,10 +288,11 @@ export default function RiskPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+              <label htmlFor="risk-vacc" className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
                 Vaccination
               </label>
               <select
+                id="risk-vacc"
                 value={vaccStatus}
                 onChange={(e) => setVaccStatus(e.target.value)}
                 className="input-field w-full rounded-lg px-3 py-2 text-xs"
@@ -282,10 +303,11 @@ export default function RiskPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+              <label htmlFor="risk-hh" className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
                 Household Size
               </label>
               <input
+                id="risk-hh"
                 type="number"
                 min={1}
                 max={20}
@@ -298,10 +320,11 @@ export default function RiskPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+              <label htmlFor="risk-edu" className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
                 Mother Education
               </label>
               <select
+                id="risk-edu"
                 value={motherEdu}
                 onChange={(e) => setMotherEdu(e.target.value)}
                 className="input-field w-full rounded-lg px-3 py-2 text-xs"
@@ -313,10 +336,11 @@ export default function RiskPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
+              <label htmlFor="risk-income" className="block text-[11px] text-slate-400 font-medium uppercase mb-1">
                 Household Income
               </label>
               <select
+                id="risk-income"
                 value={income}
                 onChange={(e) => setIncome(e.target.value)}
                 className="input-field w-full rounded-lg px-3 py-2 text-xs"
@@ -412,6 +436,12 @@ export default function RiskPage() {
                     </div>
                     <div className="text-xs text-slate-400 tabular-nums">
                       Confidence: {riskObj.confidence}% · BMI: {fullResult.bmi}
+                      {riskObj.threshold_policy === "system_settings_override" && (
+                        <span className="ml-2 inline-block px-2 py-0.5 rounded bg-teal-500/15 border border-teal-500/30 text-[10px] text-teal-300">
+                          Settings Override ({sysSettings?.high_risk_threshold ?? 0.7}/
+                          {sysSettings?.medium_risk_threshold ?? 0.4})
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
