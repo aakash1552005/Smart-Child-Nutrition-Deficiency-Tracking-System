@@ -324,7 +324,7 @@ SELECT jsonb_build_object(
     'eligible', (SELECT COUNT(*)::int FROM filtered)
   ),
   'mid_day_meal', jsonb_build_object(
-    'enrolled', (SELECT COUNT(*)::int FROM filtered WHERE mid_day_meal = 1),
+    'enrolled', (SELECT COUNT(*)::int FROM filtered WHERE mid_day_meal = 1 AND age_months >= 36),
     'eligible', (SELECT COUNT(*)::int FROM filtered WHERE age_months >= 36)
   ),
   'by_district', COALESCE((SELECT jsonb_agg(row_to_json(gap_districts)) FROM gap_districts), '[]'::jsonb)

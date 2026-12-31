@@ -57,10 +57,8 @@ export default function SchemesPage() {
       fetchChildRecords({
         district: effectiveDistrict,
         risk_label: riskFilter,
-        age_band:
-          activeScheme === "mid_day_meal" && ageBand === "All"
-            ? "24-60m"
-            : ageBand,
+        age_band: ageBand,
+        min_age_months: activeScheme === "mid_day_meal" ? 36 : undefined,
         search,
         scheme_unenrolled: activeScheme ?? undefined,
         limit: 50,

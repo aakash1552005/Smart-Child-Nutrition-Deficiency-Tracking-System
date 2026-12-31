@@ -78,6 +78,11 @@ export function Child360Drawer() {
     setToast("");
     if (!selectedChild) return;
 
+    const clampZ = (z: unknown) =>
+      typeof z === "number" && Number.isFinite(z)
+        ? Math.max(-8, Math.min(8, z))
+        : undefined;
+
     let cancelled = false;
     setMlLoading(true);
     predictFull({
@@ -100,9 +105,9 @@ export function Child360Drawer() {
       stunting: isTruthyFlag(selectedChild.stunting) ? 1 : 0,
       wasting: isTruthyFlag(selectedChild.wasting) ? 1 : 0,
       underweight: isTruthyFlag(selectedChild.underweight) ? 1 : 0,
-      waz: typeof selectedChild.waz === "number" ? selectedChild.waz : undefined,
-      haz: typeof selectedChild.haz === "number" ? selectedChild.haz : undefined,
-      whz: typeof selectedChild.whz === "number" ? selectedChild.whz : undefined,
+      waz: clampZ(selectedChild.waz),
+      haz: clampZ(selectedChild.haz),
+      whz: clampZ(selectedChild.whz),
     })
       .then((res) => {
         if (!cancelled) setMlData(res);
@@ -338,12 +343,12 @@ export function Child360Drawer() {
                     <div className="text-xs font-semibold text-white">{s.name}</div>
                     <div className="text-[11px] text-slate-400">{s.eligibilityRule}</div>
                   </div>
-                  {enrolled ? (
+                  {!eligible ? (
+                    <span className="text-[11px] text-slate-500">Ineligible (&lt; {s.minAgeMonths}m)</span>
+                  ) : enrolled ? (
                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
                       <CheckCircle2 className="w-3.5 h-3.5" /> Enrolled
                     </span>
-                  ) : !eligible ? (
-                    <span className="text-[11px] text-slate-500">Age &lt; {s.minAgeMonths}m</span>
                   ) : (
                     <button
                       type="button"

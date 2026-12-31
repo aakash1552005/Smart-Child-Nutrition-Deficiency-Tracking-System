@@ -286,7 +286,10 @@ export async function fetchSchemeCoverage(district = "All"): Promise<SchemeCover
       p_district: district === "All" ? null : district,
     });
     if (!error && data && typeof data.total === "number") {
-      return { ...data, source: "rpc" };
+      const mdm = data.mid_day_meal;
+      if (!mdm || mdm.enrolled <= mdm.eligible) {
+        return { ...data, source: "rpc" };
+      }
     }
   } catch {
     // Fallback below
@@ -311,10 +314,13 @@ export async function fetchSchemeCoverage(district = "All"): Promise<SchemeCover
     const p = isTruthyFlag(r.poshan_abhiyaan);
     const i = isTruthyFlag(r.icds_enrolled);
     const m = isTruthyFlag(r.mid_day_meal);
+    const isMdmEligible = Number(r.age_months ?? 0) >= 36;
     if (p) poshan++;
     if (i) icds++;
-    if (m) mdm++;
-    if (Number(r.age_months ?? 0) >= 36) mdmEligible++;
+    if (isMdmEligible) {
+      mdmEligible++;
+      if (m) mdm++;
+    }
     if (!p && !i && !m) {
       unenrolledAll++;
       distGap[d].unenrolled_all++;
@@ -336,6 +342,7 @@ export async function fetchChildRecords(filters?: {
   district?: string;
   risk_label?: string;
   age_band?: string;
+  min_age_months?: number;
   search?: string;
   limit?: number;
   offset?: number;
@@ -356,6 +363,9 @@ export async function fetchChildRecords(filters?: {
     query = query.gte("age_months", 6).lt("age_months", 24);
   } else if (filters?.age_band === "24-60m") {
     query = query.gte("age_months", 24);
+  }
+  if (typeof filters?.min_age_months === "number" && filters.min_age_months > 0) {
+    query = query.gte("age_months", filters.min_age_months);
   }
   if (filters?.search) {
     query = query.ilike("child_id", `%${filters.search}%`);
