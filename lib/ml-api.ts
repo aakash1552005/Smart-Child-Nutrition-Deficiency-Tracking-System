@@ -3,7 +3,7 @@ const ML_API =
   process.env.NEXT_PUBLIC_API_URL ||
   "https://cnit-ml-backend.onrender.com";
 
-const DEFAULT_TIMEOUT_MS = 45000;
+const DEFAULT_TIMEOUT_MS = 65000;
 
 export interface RiskPredictPayload {
   age_months: number;
@@ -140,4 +140,35 @@ export async function getInsights() {
 
 export async function checkHealth() {
   return fetchWithTimeout("/health");
+}
+
+const FORECAST_MONTHS = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function computeLocalForecastPreview(
+  currentHigh: number,
+  currentMedium: number,
+  poshanBoostPct = 0,
+  ironBoostPct = 0,
+  steps = 6
+): ForecastPoint[] {
+  const highRate = Math.max(-0.22, -0.055 - 0.0012 * poshanBoostPct - 0.0006 * ironBoostPct);
+  const medRate = Math.max(-0.14, -0.025 - 0.0008 * poshanBoostPct - 0.0007 * ironBoostPct);
+
+  return Array.from({ length: steps }, (_, idx) => {
+    const step = idx + 1;
+    const hPred = Math.round(Math.max(0, currentHigh * (1 + highRate) ** step));
+    const mPred = Math.round(Math.max(0, currentMedium * (1 + medRate) ** step));
+    const hMargin = Math.max(2, Math.round(hPred * 0.06 * Math.sqrt(step)));
+    const mMargin = Math.max(8, Math.round(mPred * 0.03 * Math.sqrt(step)));
+    return {
+      month: FORECAST_MONTHS[idx % FORECAST_MONTHS.length],
+      step,
+      high_predicted: hPred,
+      high_lower: Math.max(0, hPred - hMargin),
+      high_upper: hPred + hMargin,
+      medium_predicted: mPred,
+      medium_lower: Math.max(0, mPred - mMargin),
+      medium_upper: mPred + mMargin,
+    };
+  });
 }

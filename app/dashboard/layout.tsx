@@ -70,7 +70,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     queryKey: ["ml-health"],
     queryFn: checkHealth,
     staleTime: 60 * 1000,
-    retry: 0,
+    retry: 3,
+    retryDelay: 5000,
+    refetchInterval: (query) =>
+      query.state.data?.status === "ok" ? 120 * 1000 : 12 * 1000,
   });
 
   useEffect(() => {

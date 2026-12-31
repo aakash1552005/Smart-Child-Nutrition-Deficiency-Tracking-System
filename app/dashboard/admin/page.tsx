@@ -65,14 +65,35 @@ function OverviewTab() {
     status: "Checking...",
     detail: "Probing Supabase PostgreSQL",
   });
-  const [apiState, setApiState] = useState<{ ok: boolean; status: string; detail: string }>({
-    ok: false,
-    status: "Checking...",
-    detail: "Probing FastAPI ML Engine",
+
+  const { data: mlProbe, isFetching: mlProbing } = useQuery({
+    queryKey: ["admin-ml-health"],
+    queryFn: async () => {
+      const t0 = performance.now();
+      const h = await checkHealth();
+      return { ...h, ms: Math.round(performance.now() - t0) };
+    },
+    retry: 3,
+    retryDelay: 5000,
+    refetchInterval: (query) =>
+      query.state.data?.status === "ok" ? 60 * 1000 : 12 * 1000,
   });
 
+  const apiState =
+    mlProbe?.status === "ok"
+      ? {
+          ok: true,
+          status: mlProbe.models_loaded === false ? "Warming Models" : "Online",
+          detail: `${mlProbe.framework === "fastapi" ? "FastAPI" : "ML"} · ${mlProbe.models?.length ?? 6} components · ${mlProbe.ms} ms`,
+        }
+      : {
+          ok: false,
+          status: mlProbing ? "Waking..." : "Sleeping / Offline",
+          detail: "Render free tier waking up (~20–45s on first cold start)",
+        };
+
   useEffect(() => {
-    async function probe() {
+    async function probeDb() {
       try {
         const supabase = createClient();
         const { count, error } = await supabase
@@ -91,25 +112,8 @@ function OverviewTab() {
           detail: "Supabase PostgreSQL unreachable",
         });
       }
-
-      const t0 = performance.now();
-      try {
-        const h = await checkHealth();
-        const ms = Math.round(performance.now() - t0);
-        setApiState({
-          ok: true,
-          status: "Online",
-          detail: `${h.framework === "fastapi" ? "FastAPI" : "ML"} · ${h.models?.length ?? 6} components · ${ms} ms`,
-        });
-      } catch {
-        setApiState({
-          ok: false,
-          status: "Sleeping / Offline",
-          detail: "Render ML API sleeping or unreachable",
-        });
-      }
     }
-    probe();
+    probeDb();
   }, []);
 
   return (

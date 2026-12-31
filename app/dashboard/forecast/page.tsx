@@ -14,7 +14,11 @@ import {
 } from "recharts";
 import { TrendingDown, AlertTriangle, Search, Sliders } from "lucide-react";
 import { fetchChildRecords, fetchOverviewMetrics } from "@/lib/supabase-data";
-import { getForecast, simulateForecast } from "@/lib/ml-api";
+import {
+  computeLocalForecastPreview,
+  getForecast,
+  simulateForecast,
+} from "@/lib/ml-api";
 import { DEFICIENCIES, isTruthyFlag } from "@/lib/constants";
 import { useDashboardContext } from "@/components/dashboard/DashboardContext";
 import { DashboardSkeleton } from "@/components/dashboard/Skeletons";
@@ -40,6 +44,7 @@ const ChartTooltip = ({ active, payload, label }: any) => {
 export default function ForecastPage() {
   const { district, ageBand, districts, openChildDrawer } = useDashboardContext();
   const [tab, setTab] = useState<"High" | "Medium">("High");
+  const [chartMetric, setChartMetric] = useState<"high" | "medium">("high");
   const [localDist, setLocalDist] = useState("UseGlobal");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
@@ -61,6 +66,14 @@ export default function ForecastPage() {
     queryKey: ["forecast-base", currentHigh, currentMed],
     queryFn: () => getForecast(currentHigh, currentMed, 6),
     enabled: Boolean(overview),
+    retry: 3,
+    retryDelay: 5000,
+    placeholderData: () => ({
+      forecast: computeLocalForecastPreview(currentHigh, currentMed),
+      model: "LocalCohortPreview",
+      source: "client_preview_while_ml_wakes",
+      confidence: 89,
+    }),
   });
 
   const { data: simRes } = useQuery({
@@ -74,6 +87,18 @@ export default function ForecastPage() {
         steps: 6,
       }),
     enabled: Boolean(overview),
+    retry: 3,
+    retryDelay: 5000,
+    placeholderData: () => {
+      const base = computeLocalForecastPreview(currentHigh, currentMed);
+      const sim = computeLocalForecastPreview(currentHigh, currentMed, poshanBoost, ironBoost);
+      return {
+        baseline: base,
+        simulated: sim,
+        high_risk_avoided: Math.max(0, base[5].high_predicted - sim[5].high_predicted),
+        medium_risk_avoided: Math.max(0, base[5].medium_predicted - sim[5].medium_predicted),
+      };
+    },
   });
 
   const { data: queueData, isLoading: queueLoading } = useQuery({
@@ -202,18 +227,34 @@ export default function ForecastPage() {
           <div className="rounded-xl bg-emerald-500/5 border border-emerald-500/15 p-3 text-xs text-emerald-300 flex items-start gap-2">
             <TrendingDown className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
-              Anchored to current live cohort ({currentHigh} High / {currentMed} Medium). Forecast via FastAPI `/forecast/simulate`.
+              Anchored to current live cohort ({currentHigh} High / {currentMed} Medium). Forecast via FastAPI /forecast/simulate.
             </span>
           </div>
         </div>
 
         <div className="surface-card p-5 lg:col-span-2">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h3 className="text-sm font-semibold text-white">
-                High Risk Trajectory: Baseline vs Simulated Policy
+                {chartMetric === "high" ? "High Risk" : "Medium Risk"} Trajectory: Baseline vs Simulated Policy
               </h3>
               <p className="text-xs text-slate-400">Shaded upper/lower band represents forecast uncertainty</p>
+            </div>
+            <div className="flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[11px]">
+              {(["high", "medium"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setChartMetric(m)}
+                  className={`px-2.5 py-1 rounded-md font-medium capitalize ${
+                    chartMetric === m
+                      ? "bg-teal-500/20 text-teal-300"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {m} Risk
+                </button>
+              ))}
             </div>
           </div>
           {mergedChart.length > 0 ? (
@@ -223,29 +264,52 @@ export default function ForecastPage() {
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip content={<ChartTooltip />} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Area
-                  type="monotone"
-                  dataKey="high_upper"
-                  name="High Upper CI"
-                  stroke="none"
-                  fill="#ef444415"
-                />
-                <Area
-                  type="monotone"
-                  dataKey="high_baseline"
-                  name="High Baseline"
-                  stroke="#ef4444"
-                  fill="#ef444425"
-                  strokeWidth={2}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="high_simulated"
-                  name="High w/ Intervention"
-                  stroke="#14b8a6"
-                  strokeWidth={2.5}
-                  dot={{ r: 3.5, fill: "#14b8a6" }}
-                />
+                {chartMetric === "high" ? (
+                  <>
+                    <Area
+                      type="monotone"
+                      dataKey="high_upper"
+                      name="High Upper CI"
+                      stroke="none"
+                      fill="#ef444415"
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="high_baseline"
+                      name="High Baseline"
+                      stroke="#ef4444"
+                      fill="#ef444425"
+                      strokeWidth={2}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="high_simulated"
+                      name="High w/ Intervention"
+                      stroke="#14b8a6"
+                      strokeWidth={2.5}
+                      dot={{ r: 3.5, fill: "#14b8a6" }}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Area
+                      type="monotone"
+                      dataKey="medium_baseline"
+                      name="Medium Baseline"
+                      stroke="#f59e0b"
+                      fill="#f59e0b22"
+                      strokeWidth={2}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="medium_simulated"
+                      name="Medium w/ Intervention"
+                      stroke="#14b8a6"
+                      strokeWidth={2.5}
+                      dot={{ r: 3.5, fill: "#14b8a6" }}
+                    />
+                  </>
+                )}
               </AreaChart>
             </ResponsiveContainer>
           ) : (

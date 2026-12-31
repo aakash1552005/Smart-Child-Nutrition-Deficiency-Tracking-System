@@ -29,7 +29,7 @@ import {
 } from "recharts";
 import { DEFICIENCIES } from "@/lib/constants";
 import { fetchOverviewMetrics } from "@/lib/supabase-data";
-import { getForecast } from "@/lib/ml-api";
+import { computeLocalForecastPreview, getForecast } from "@/lib/ml-api";
 import { useDashboardContext } from "@/components/dashboard/DashboardContext";
 import { DashboardSkeleton, ErrorBanner } from "@/components/dashboard/Skeletons";
 
@@ -69,7 +69,14 @@ export default function DashboardPage() {
     queryKey: ["overview-forecast", summary?.high ?? 66, summary?.medium ?? 721],
     queryFn: () => getForecast(summary?.high ?? 66, summary?.medium ?? 721, 6),
     enabled: Boolean(summary),
-    retry: 0,
+    retry: 3,
+    retryDelay: 5000,
+    placeholderData: () => ({
+      forecast: computeLocalForecastPreview(summary?.high ?? 66, summary?.medium ?? 721),
+      model: "LocalCohortPreview",
+      source: "client_preview_while_ml_wakes",
+      confidence: 89,
+    }),
   });
 
   if (isLoading) return <DashboardSkeleton />;
