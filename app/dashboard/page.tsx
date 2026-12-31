@@ -145,8 +145,10 @@ export default function DashboardPage() {
   const poshanPct = total ? ((summary.poshan_count / total) * 100).toFixed(1) : "0.0";
 
   const highIntervened = summary.high_risk_intervened ?? 0;
+  const highAwaiting = Math.max(0, summary.high - highIntervened);
   const intervenedPct = summary.high ? Math.round((highIntervened / summary.high) * 100) : 0;
   const pendingReferrals = summary.pending_referrals ?? 0;
+  const hasFieldLabs = (summary.muac_sam_count ?? 0) > 0 || (summary.lab_confirmed_count ?? 0) > 0;
 
   const countLookup: Record<string, number> = {
     iron_deficiency: summary.iron_count,
@@ -233,8 +235,18 @@ export default function DashboardPage() {
           <div className="flex items-center gap-3 text-xs md:text-sm text-slate-300">
             <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
             <span>
-              <strong className="text-red-400 tabular-nums">{summary.high} children</strong> require
-              urgent NRC / ICDS follow-up ·{" "}
+              {highAwaiting > 0 ? (
+                <>
+                  <strong className="text-red-400 tabular-nums">{highAwaiting} of {summary.high}</strong>{" "}
+                  High-Risk children await care ({highIntervened} already enrolled/logged)
+                </>
+              ) : (
+                <>
+                  All <strong className="text-emerald-400 tabular-nums">{summary.high}</strong>{" "}
+                  High-Risk children have an active care record
+                </>
+              )}{" "}
+              ·{" "}
               <button
                 type="button"
                 onClick={() => router.push("/dashboard/records?vaccination=incomplete")}
@@ -293,15 +305,17 @@ export default function DashboardPage() {
             <span className="text-3xl font-extrabold text-red-400 tabular-nums">
               {summary.high.toLocaleString()}
             </span>
-            {summary.mom_high_delta !== null && summary.mom_high_delta !== undefined ? (
+            {summary.mom_high_delta !== null &&
+            summary.mom_high_delta !== undefined &&
+            summary.mom_high_delta !== 0 ? (
               <span
                 className={`text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums ${
-                  summary.mom_high_delta <= 0
+                  summary.mom_high_delta < 0
                     ? "bg-emerald-500/15 text-emerald-300"
                     : "bg-red-500/15 text-red-300"
                 }`}
               >
-                {summary.mom_high_delta <= 0
+                {summary.mom_high_delta < 0
                   ? `↓ ${Math.abs(summary.mom_high_delta)} vs 30d`
                   : `↑ ${summary.mom_high_delta} vs 30d`}
               </span>
@@ -328,7 +342,7 @@ export default function DashboardPage() {
             {intervenedPct}%
           </div>
           <div className="text-xs text-slate-400 tabular-nums">
-            {highIntervened}/{summary.high} in care · {pendingReferrals} active referrals
+            {highIntervened}/{summary.high} in POSHAN/logged · {pendingReferrals} open NRC referrals
           </div>
         </button>
 
@@ -383,19 +397,27 @@ export default function DashboardPage() {
           </div>
         </button>
 
-        <div className="surface-card p-4 flex items-center gap-3.5">
+        <button
+          type="button"
+          onClick={() => router.push("/dashboard/risk")}
+          className="surface-card p-4 flex items-center gap-3.5 text-left hover:border-teal-500/35 transition-colors"
+        >
           <div className="w-10 h-10 rounded-xl bg-red-500/10 flex items-center justify-center shrink-0">
             <HeartPulse size={18} color="#ef4444" />
           </div>
           <div>
-            <div className="text-lg font-bold text-slate-100 tabular-nums">
-              {summary.muac_sam_count ?? 0} MUAC SAM · {summary.lab_confirmed_count ?? 0} Lab Hb
+            <div className="text-sm font-bold text-slate-100 tabular-nums">
+              {hasFieldLabs
+                ? `${summary.muac_sam_count ?? 0} MUAC SAM · ${summary.lab_confirmed_count ?? 0} Lab Hb`
+                : "Awaiting Field MUAC & Hb"}
             </div>
             <div className="text-xs text-slate-400 font-medium">
-              Field MUAC (&lt;11.5cm) &amp; Lab-Confirmed Checks
+              {hasFieldLabs
+                ? "Field MUAC (<11.5cm) & lab-confirmed screenings"
+                : "Updates as follow-up visits record tape/lab values"}
             </div>
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Interactive Karnataka District Matrix */}
@@ -644,13 +666,6 @@ export default function DashboardPage() {
               (High: {summary.high} · Medium: {summary.medium}) with shaded 80% uncertainty band
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => router.push("/dashboard/forecast")}
-            className="text-xs font-semibold text-teal-300 hover:text-teal-200 inline-flex items-center gap-1"
-          >
-            Open Policy Simulator <ArrowUpRight className="w-3.5 h-3.5" />
-          </button>
         </div>
 
         {forecastSeries.length > 0 ? (
@@ -675,6 +690,7 @@ export default function DashboardPage() {
                 type="monotone"
                 dataKey="high_ci_band"
                 name="80% CI Band (High)"
+                legendType="rect"
                 stroke="#f87171"
                 strokeOpacity={0.45}
                 strokeDasharray="3 3"
