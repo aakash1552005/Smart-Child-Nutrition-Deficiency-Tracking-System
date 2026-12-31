@@ -43,7 +43,7 @@ const ChartTooltip = ({ active, payload, label }: any) => {
     <div className="rounded-xl bg-white dark:bg-slate-950/95 border border-slate-200 dark:border-slate-700/80 px-3.5 py-2.5 text-xs shadow-lg">
       <div className="font-semibold text-slate-900 dark:text-white mb-1.5">{label}</div>
       {payload
-        .filter((p: any) => !String(p.name).startsWith("80% CI Band"))
+        .filter((p: any) => !String(p.name).startsWith("Expected range"))
         .map((p: any) => (
           <div key={p.name} className="flex items-center gap-2 mb-0.5 tabular-nums">
             <span className="w-2 h-2 rounded-full" style={{ background: p.color }} />
@@ -120,14 +120,14 @@ function SemiCircleGauge({ pct, inCare, awaiting }: { pct: number; inCare: numbe
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
             <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
-            Enrolled / Logged
+            Getting Help
           </span>
           <span className="font-bold text-slate-900 dark:text-white tabular-nums">{inCare}</span>
         </div>
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
             <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
-            Awaiting Care
+            Still Waiting
           </span>
           <span className="font-bold text-slate-900 dark:text-white tabular-nums">{awaiting}</span>
         </div>
@@ -311,11 +311,11 @@ export default function DashboardPage() {
             className="text-2xl font-extrabold tracking-tight"
             style={{ color: "var(--text-primary)" }}
           >
-            Executive Overview
+            Dashboard Overview
           </h1>
           <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>
-            {district === "All" ? "Karnataka Statewide" : district} ·{" "}
-            {ageBand === "All" ? "0–60 months cohort" : `${ageBand} cohort`}
+            {district === "All" ? "All of Karnataka" : district} ·{" "}
+            {ageBand === "All" ? "Children ages 0–5 years" : `Age group ${ageBand}`}
           </p>
         </div>
 
@@ -346,7 +346,7 @@ export default function DashboardPage() {
                   <strong className="text-red-600 dark:text-red-400 tabular-nums">
                     {highAwaiting} of {summary.high}
                   </strong>{" "}
-                  High-Risk children await care ({highIntervened} already enrolled/logged)
+                  urgent cases still need help ({highIntervened} already getting care)
                 </>
               ) : (
                 <>
@@ -354,7 +354,7 @@ export default function DashboardPage() {
                   <strong className="text-emerald-600 dark:text-emerald-400 tabular-nums">
                     {summary.high}
                   </strong>{" "}
-                  High-Risk children have an active care record
+                  urgent cases are getting care
                 </>
               )}{" "}
               ·{" "}
@@ -363,7 +363,7 @@ export default function DashboardPage() {
                 onClick={() => router.push("/dashboard/records?vaccination=incomplete")}
                 className="font-semibold text-amber-700 dark:text-amber-300 underline hover:opacity-80 tabular-nums"
               >
-                {unvacCount.toLocaleString()} ({unvacPct}%) partial or unvaccinated
+                {unvacCount.toLocaleString()} ({unvacPct}%) missed or incomplete vaccines
               </button>
             </span>
           </div>
@@ -372,7 +372,7 @@ export default function DashboardPage() {
             onClick={() => router.push("/dashboard/records?risk=High")}
             className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-red-100/90 dark:bg-red-500/20 text-xs font-semibold text-red-700 dark:text-red-200 hover:bg-red-200/70 shrink-0 transition-colors"
           >
-            Open High-Risk Triage <ArrowUpRight className="w-3.5 h-3.5" />
+            View Urgent Cases <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
@@ -390,7 +390,7 @@ export default function DashboardPage() {
                 <Users size={18} className="text-blue-600 dark:text-blue-400" />
               </div>
               <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Registered Cohort
+                Total Children
               </span>
             </div>
             <ChevronRight size={15} className="text-slate-400" />
@@ -401,7 +401,7 @@ export default function DashboardPage() {
                 {total.toLocaleString()}
               </div>
               <div className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold mt-2 tabular-nums">
-                {summary.low.toLocaleString()} Low · {summary.medium.toLocaleString()} Med
+                {summary.low.toLocaleString()} healthy · {summary.medium.toLocaleString()} to watch
               </div>
             </div>
             <SparkWave
@@ -423,7 +423,7 @@ export default function DashboardPage() {
                 <CheckCircle2 size={18} className="text-emerald-600 dark:text-emerald-400" />
               </div>
               <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                High-Risk Intervened
+                Receiving Care
               </span>
             </div>
             <ChevronRight size={15} className="text-slate-400" />
@@ -434,7 +434,7 @@ export default function DashboardPage() {
                 {intervenedPct}%
               </div>
               <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-2 tabular-nums">
-                {highIntervened}/{summary.high} in care · {pendingReferrals} NRC
+                {highIntervened} of {summary.high} urgent cases
               </div>
             </div>
             <SparkWave
@@ -456,7 +456,7 @@ export default function DashboardPage() {
                 <AlertTriangle size={18} className="text-rose-600 dark:text-red-400" />
               </div>
               <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                High Risk Triage
+                Urgent Cases
               </span>
             </div>
             <ChevronRight size={15} className="text-slate-400" />
@@ -471,9 +471,9 @@ export default function DashboardPage() {
                 summary.mom_high_delta !== undefined &&
                 summary.mom_high_delta !== 0
                   ? summary.mom_high_delta < 0
-                    ? `↓ ${Math.abs(summary.mom_high_delta)} vs 30d`
-                    : `↑ ${summary.mom_high_delta} vs 30d`
-                  : `${highPct}% of cohort`}
+                    ? `↓ ${Math.abs(summary.mom_high_delta)} vs last month`
+                    : `↑ ${summary.mom_high_delta} vs last month`
+                  : `${highPct}% of all children`}
               </div>
             </div>
             <SparkWave
@@ -495,7 +495,7 @@ export default function DashboardPage() {
                 <Shield size={18} className="text-violet-600 dark:text-violet-400" />
               </div>
               <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Vaccination Gap
+                Missed Vaccines
               </span>
             </div>
             <ChevronRight size={15} className="text-slate-400" />
@@ -506,7 +506,7 @@ export default function DashboardPage() {
                 {unvacCount.toLocaleString()}
               </div>
               <div className="text-[11px] text-violet-600 dark:text-violet-400 font-semibold mt-2 tabular-nums">
-                {unvacPct}% partial/none
+                {unvacPct}% not fully vaccinated
               </div>
             </div>
             <SparkWave
@@ -524,7 +524,7 @@ export default function DashboardPage() {
         <div className="surface-card p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Cohort Risk Split
+              Children by Health Status
             </h2>
             <span className="text-[11px] text-slate-400 tabular-nums">
               {total.toLocaleString()} total
@@ -541,7 +541,7 @@ export default function DashboardPage() {
                 </span>
               </div>
               <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                Low Risk
+                Healthy
               </span>
             </div>
             <div className="rounded-xl px-4 py-3 bg-amber-50/90 dark:bg-amber-500/10 flex items-center justify-between">
@@ -554,7 +554,7 @@ export default function DashboardPage() {
                 </span>
               </div>
               <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-                Medium Risk
+                Needs Watching
               </span>
             </div>
           </div>
@@ -565,7 +565,7 @@ export default function DashboardPage() {
           <div>
             <div className="flex items-center justify-between mb-1">
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Immunization Mix
+                Vaccination Status
               </h2>
               <button
                 type="button"
@@ -574,8 +574,8 @@ export default function DashboardPage() {
               >
                 <HeartPulse size={12} />
                 {hasFieldLabs
-                  ? `${summary.muac_sam_count ?? 0} SAM · ${summary.lab_confirmed_count ?? 0} Hb`
-                  : "Awaiting MUAC/Hb"}
+                  ? `${summary.muac_sam_count ?? 0} Severe Arm · ${summary.lab_confirmed_count ?? 0} Blood Tests`
+                  : "Add Health Check"}
               </button>
             </div>
             <div className="text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">
@@ -614,10 +614,10 @@ export default function DashboardPage() {
         <div className="surface-card p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between mb-2">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              High-Risk Care Coverage
+              Care for Urgent Cases
             </h2>
             <span className="text-[11px] text-slate-400 tabular-nums">
-              {pendingReferrals} open NRC
+              {pendingReferrals} clinic referrals
             </span>
           </div>
           <SemiCircleGauge pct={intervenedPct} inCare={highIntervened} awaiting={highAwaiting} />
@@ -630,12 +630,12 @@ export default function DashboardPage() {
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                District-wise Risk Distribution
+                Districts Needing Help
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {distChartMode === "pct"
-                  ? "At-risk concentration (% High + % Medium) across all 10 districts"
-                  : "Full cohort volume breakdown across all 10 districts"}
+                  ? "Share of children needing care or monitoring in each district"
+                  : "Total number of children in each district"}
               </p>
             </div>
             <div className="flex rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-0.5 text-[11px]">
@@ -712,12 +712,12 @@ export default function DashboardPage() {
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Malnutrition Indicators
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Click any indicator to inspect records
-                </p>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Common Deficiencies
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Click any item to see those children
+              </p>
               </div>
               <div className="flex rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-0.5 text-[11px]">
                 <button
@@ -797,13 +797,13 @@ export default function DashboardPage() {
         <div className="surface-card p-5 lg:col-span-7 flex flex-col justify-between">
           <div className="mb-4">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              6-Month Cohort-Anchored Forecast
+              Next 6 Months Outlook
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {obsHighSeries.length >= 3
-                ? "Calibrated from longitudinal visit velocity"
-                : "Anchored to live cohort baseline"}{" "}
-              (High: {summary.high} · Medium: {summary.medium})
+                ? "Updated from recent monthly visits"
+                : "Estimated from current numbers"}{" "}
+              (Urgent: {summary.high} · Needs watching: {summary.medium})
             </p>
           </div>
 
@@ -822,7 +822,7 @@ export default function DashboardPage() {
                   yAxisId="left"
                   type="monotone"
                   dataKey="high_ci_band"
-                  name="80% CI Band (High)"
+                  name="Expected range"
                   legendType="rect"
                   stroke="#ef4444"
                   strokeOpacity={0.5}
@@ -833,7 +833,7 @@ export default function DashboardPage() {
                   yAxisId="left"
                   type="monotone"
                   dataKey="high_predicted"
-                  name="High Risk"
+                  name="Urgent Cases"
                   stroke="#dc2626"
                   strokeWidth={2.5}
                   dot={{ r: 3.5, fill: "#dc2626" }}
@@ -842,7 +842,7 @@ export default function DashboardPage() {
             </ResponsiveContainer>
           ) : (
             <div className="h-52 flex items-center justify-center text-xs text-slate-400">
-              Loading forecast trajectory...
+              Loading 6-month outlook...
             </div>
           )}
 
@@ -850,15 +850,15 @@ export default function DashboardPage() {
             <span className="flex items-center gap-2 tabular-nums font-medium">
               <TrendingDown className="w-4 h-4 shrink-0" />
               {forecastSeries[5]
-                ? `Projected ${forecastSeries[5].month} High Risk: ${forecastSeries[5].high_predicted} (CI: ${forecastSeries[5].high_lower}–${forecastSeries[5].high_upper})`
-                : "6-month horizon tracking"}
+                ? `Expected by ${forecastSeries[5].month}: ${forecastSeries[5].high_predicted} urgent cases (between ${forecastSeries[5].high_lower}–${forecastSeries[5].high_upper})`
+                : "6-month outlook"}
             </span>
             <button
               type="button"
               onClick={() => router.push("/dashboard/forecast")}
               className="font-semibold underline hover:opacity-80"
             >
-              Simulate POSHAN &amp; IFA Impact →
+              Try Improvement Plan →
             </button>
           </div>
         </div>
@@ -867,10 +867,10 @@ export default function DashboardPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Karnataka District Matrix
+                All 10 Districts
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {matrixSort === "pct" ? "Sorted by % High Risk" : "Sorted by raw count"}
+                {matrixSort === "pct" ? "Highest % urgent first" : "Most urgent cases first"}
               </p>
             </div>
             <div className="flex rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-0.5 text-[11px]">
@@ -883,7 +883,7 @@ export default function DashboardPage() {
                     : "text-slate-500 dark:text-slate-400"
                 }`}
               >
-                By % High Risk
+                By % Urgent
               </button>
               <button
                 type="button"
@@ -894,7 +894,7 @@ export default function DashboardPage() {
                     : "text-slate-500 dark:text-slate-400"
                 }`}
               >
-                By Raw Count
+                By Count
               </button>
             </div>
           </div>

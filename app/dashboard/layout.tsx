@@ -44,26 +44,26 @@ import { CommandPalette } from "@/components/dashboard/CommandPalette";
 
 const NAV_GROUPS = [
   {
-    title: "Command & Triage",
+    title: "Main",
     items: [
-      { href: "/dashboard", icon: Activity, label: "Executive Overview" },
-      { href: "/dashboard/records", icon: Users, label: "Child Health Records" },
+      { href: "/dashboard", icon: Activity, label: "Overview" },
+      { href: "/dashboard/records", icon: Users, label: "All Children" },
     ],
   },
   {
-    title: "Clinical & Operations",
+    title: "Daily Work",
     items: [
-      { href: "/dashboard/risk", icon: AlertTriangle, label: "Risk Assessment" },
-      { href: "/dashboard/deficiency", icon: Microscope, label: "Deficiency Detection" },
-      { href: "/dashboard/schemes", icon: Gift, label: "Welfare Schemes" },
+      { href: "/dashboard/risk", icon: AlertTriangle, label: "Check Child Health" },
+      { href: "/dashboard/deficiency", icon: Microscope, label: "Deficiencies" },
+      { href: "/dashboard/schemes", icon: Gift, label: "Govt. Schemes" },
     ],
   },
   {
-    title: "Intelligence & Governance",
+    title: "Reports & Settings",
     items: [
-      { href: "/dashboard/insights", icon: Brain, label: "AI Insights & XAI" },
-      { href: "/dashboard/forecast", icon: TrendingUp, label: "Forecast & Simulator" },
-      { href: "/dashboard/admin", icon: Settings, label: "Admin & Audit" },
+      { href: "/dashboard/insights", icon: Brain, label: "AI Summary" },
+      { href: "/dashboard/forecast", icon: TrendingUp, label: "6-Month Outlook" },
+      { href: "/dashboard/admin", icon: Settings, label: "Admin & Settings" },
     ],
   },
 ];
@@ -473,7 +473,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400 shrink-0 transition-colors"
             >
               <Search className="w-3.5 h-3.5 text-slate-400" />
-              <span className="hidden lg:inline whitespace-nowrap">Search Child / Jump</span>
+              <span className="hidden lg:inline whitespace-nowrap">Find Child</span>
               <kbd className="hidden xl:inline px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-500 font-mono">
                 Ctrl+K
               </kbd>
