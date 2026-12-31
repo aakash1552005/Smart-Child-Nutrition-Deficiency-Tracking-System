@@ -176,3 +176,38 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(45, 212, 191, 0.4);
 }
+
+@keyframes orbFloatSlow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(10px, -14px, 0) scale(1.03);
+  }
+}
+
+@keyframes orbFloatReverse {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-12px, 10px, 0) scale(0.97);
+  }
+}
+
+.orb-float-slow {
+  animation: orbFloatSlow 7.5s ease-in-out infinite;
+}
+
+.orb-float-reverse {
+  animation: orbFloatReverse 9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-float-slow,
+  .orb-float-reverse,
+  .animate-fade-in,
+  .animate-slide-up {
+    animation: none !important;
+  }
+}
