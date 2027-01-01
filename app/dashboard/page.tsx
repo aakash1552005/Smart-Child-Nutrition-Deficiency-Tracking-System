@@ -5,27 +5,24 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
-  Users,
-  CheckCircle2,
-  TrendingDown,
-  Shield,
   ArrowUpRight,
-  ChevronRight,
   Download,
   Calendar,
-  HeartPulse,
+  Plus,
 } from "lucide-react";
 import {
   BarChart,
   Bar,
   AreaChart,
   Area,
-  Line,
+  CartesianGrid,
+  PieChart,
+  Pie,
+  Cell,
   XAxis,
   YAxis,
   Tooltip,
   ResponsiveContainer,
-  Legend,
 } from "recharts";
 import { DEFICIENCIES } from "@/lib/constants";
 import { fetchMonthlyRiskSeries, fetchOverviewMetrics } from "@/lib/supabase-data";
@@ -40,8 +37,8 @@ import { DashboardSkeleton, ErrorBanner } from "@/components/dashboard/Skeletons
 const ChartTooltip = ({ active, payload, label }: any) => {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-xl bg-white dark:bg-slate-950/95 border border-slate-200 dark:border-slate-700/80 px-3.5 py-2.5 text-xs shadow-lg">
-      <div className="font-semibold text-slate-900 dark:text-white mb-1.5">{label}</div>
+    <div className="rounded-xl bg-white dark:bg-slate-950/95 border border-slate-200 dark:border-slate-700/80 px-3 py-2 text-xs shadow-xl">
+      <div className="font-semibold text-slate-900 dark:text-white mb-1">{label}</div>
       {payload
         .filter((p: any) => !String(p.name).startsWith("Expected range"))
         .map((p: any) => (
@@ -59,63 +56,75 @@ const ChartTooltip = ({ active, payload, label }: any) => {
   );
 };
 
-function SparkWave({ color, id, path }: { color: string; id: string; path: string }) {
+function SparkLine({ color, id, path }: { color: string; id: string; path: string }) {
   return (
-    <svg viewBox="0 0 110 38" className="w-24 h-10 shrink-0" aria-hidden="true">
+    <svg viewBox="0 0 96 32" className="w-20 h-8 shrink-0" aria-hidden="true">
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity="0.28" />
-          <stop offset="100%" stopColor={color} stopOpacity="0.02" />
+          <stop offset="0%" stopColor={color} stopOpacity="0.22" />
+          <stop offset="100%" stopColor={color} stopOpacity="0.0" />
         </linearGradient>
       </defs>
-      <path d={`${path} L 110 38 L 0 38 Z`} fill={`url(#${id})`} />
-      <path d={path} fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" />
+      <path d={`${path} L 96 32 L 0 32 Z`} fill={`url(#${id})`} />
+      <path
+        d={path}
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
 
-function SemiCircleGauge({ pct, inCare, awaiting }: { pct: number; inCare: number; awaiting: number }) {
-  const r = 56;
-  const cx = 74;
-  const cy = 72;
-  const circum = Math.PI * r;
-  const dash = circum * (Math.max(0, Math.min(100, pct)) / 100);
+function CareDonutRing({
+  pct,
+  inCare,
+  awaiting,
+}: {
+  pct: number;
+  inCare: number;
+  awaiting: number;
+}) {
+  const ringData = [
+    { name: "Getting Help", value: Math.max(inCare, 0), color: "#2563eb" },
+    { name: "Still Waiting", value: Math.max(awaiting, 0), color: "#e11d48" },
+  ];
+  const empty = inCare === 0 && awaiting === 0;
+  const chartData = empty ? [{ name: "No urgent cases", value: 1, color: "#cbd5e1" }] : ringData;
+
   return (
     <div className="flex items-center gap-5">
-      <svg viewBox="0 0 148 86" className="w-36 h-24 shrink-0" aria-label={`Care coverage ${pct}%`}>
-        <path
-          d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
-          fill="none"
-          stroke="currentColor"
-          className="text-slate-200 dark:text-slate-800"
-          strokeWidth="12"
-          strokeLinecap="round"
-        />
-        <path
-          d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
-          fill="none"
-          stroke="#2563eb"
-          strokeWidth="12"
-          strokeLinecap="round"
-          strokeDasharray={`${dash} ${circum}`}
-        />
-        <text
-          x={cx}
-          y={cy - 10}
-          textAnchor="middle"
-          className="fill-slate-900 dark:fill-white font-extrabold text-[22px] tabular-nums"
-        >
-          {pct}%
-        </text>
-        <text
-          x={cx}
-          y={cy + 8}
-          textAnchor="middle"
-          className="fill-slate-400 text-[10px] font-medium"
-        >
-          in care
-        </text>
-      </svg>
+      <div className="relative w-24 h-24 shrink-0">
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie
+              data={chartData}
+              dataKey="value"
+              cx="50%"
+              cy="50%"
+              innerRadius={32}
+              outerRadius={44}
+              startAngle={90}
+              endAngle={-270}
+              stroke="none"
+              paddingAngle={empty ? 0 : 2}
+            >
+              {chartData.map((entry) => (
+                <Cell key={entry.name} fill={entry.color} />
+              ))}
+            </Pie>
+          </PieChart>
+        </ResponsiveContainer>
+        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+          <span className="text-lg font-extrabold text-slate-900 dark:text-white leading-none tabular-nums">
+            {pct}%
+          </span>
+          <span className="text-[9px] font-medium text-slate-400 mt-0.5">in care</span>
+        </div>
+      </div>
+
       <div className="space-y-2 text-xs flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
@@ -126,7 +135,7 @@ function SemiCircleGauge({ pct, inCare, awaiting }: { pct: number; inCare: numbe
         </div>
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-            <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-600" />
             Still Waiting
           </span>
           <span className="font-bold text-slate-900 dark:text-white tabular-nums">{awaiting}</span>
@@ -142,7 +151,6 @@ export default function DashboardPage() {
 
   const [matrixSort, setMatrixSort] = useState<"pct" | "count">("pct");
   const [distChartMode, setDistChartMode] = useState<"pct" | "count">("pct");
-  const [indScale, setIndScale] = useState<"100" | "25">("100");
 
   const {
     data,
@@ -227,8 +235,6 @@ export default function DashboardPage() {
   const highIntervened = summary.high_risk_intervened ?? 0;
   const highAwaiting = Math.max(0, summary.high - highIntervened);
   const intervenedPct = summary.high ? Math.round((highIntervened / summary.high) * 100) : 0;
-  const pendingReferrals = summary.pending_referrals ?? 0;
-  const hasFieldLabs = (summary.muac_sam_count ?? 0) > 0 || (summary.lab_confirmed_count ?? 0) > 0;
 
   const countLookup: Record<string, number> = {
     iron_deficiency: summary.iron_count,
@@ -246,7 +252,7 @@ export default function DashboardPage() {
     value: +(((countLookup[d.key] ?? 0) / n) * 100).toFixed(1),
     count: countLookup[d.key] ?? 0,
     color: d.color,
-  }));
+  })).sort((a, b) => b.value - a.value);
 
   const rawDistricts = data?.districts ?? [];
   const sortedMatrix = [...rawDistricts].sort((a, b) => {
@@ -280,12 +286,7 @@ export default function DashboardPage() {
     ...pt,
     high_ci_band: [pt.high_lower ?? pt.high_predicted, pt.high_upper ?? pt.high_predicted],
   }));
-
-  const scaleCeiling = indScale === "25" ? 25 : 100;
-  const scaleTicks =
-    indScale === "25"
-      ? ["0%", "5%", "10%", "15%", "20%", "25%"]
-      : ["0%", "25%", "50%", "75%", "100%"];
+  const lastPoint = forecastSeries[forecastSeries.length - 1];
 
   function exportSummaryCSV() {
     const header = "District,Total,Low,Medium,High,High_Pct";
@@ -303,31 +304,28 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="p-4 md:p-6 space-y-5 animate-fade-in">
-      {/* Header Row matching reference */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="p-4 md:p-5 space-y-4 animate-fade-in">
+      {/* Header Row */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
-          <h1
-            className="text-2xl font-extrabold tracking-tight"
-            style={{ color: "var(--text-primary)" }}
-          >
+          <h1 className="text-[22px] font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
             Dashboard Overview
           </h1>
-          <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             {district === "All" ? "All of Karnataka" : district} ·{" "}
             {ageBand === "All" ? "Children ages 0–5 years" : `Age group ${ageBand}`}
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start sm:self-auto">
-          <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300">
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300">
             <Calendar className="w-3.5 h-3.5 text-slate-400" />
             {new Date().toLocaleDateString("en-IN", { month: "short", year: "numeric" })}
           </span>
           <button
             type="button"
             onClick={exportSummaryCSV}
-            className="btn-primary px-4 py-2 rounded-full text-xs inline-flex items-center gap-1.5"
+            className="btn-primary px-3.5 py-1.5 rounded-lg text-xs inline-flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" />
             Export
@@ -335,15 +333,15 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Soft Coral Priority Banner */}
+      {/* Slim Alert Bar */}
       {summary.high > 0 && (
-        <div className="rounded-2xl border border-red-200/80 dark:border-red-500/25 bg-red-50/90 dark:bg-red-500/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 text-xs md:text-[13px] text-slate-700 dark:text-slate-200">
-            <AlertTriangle className="w-4 h-4 text-red-500 shrink-0" />
+        <div className="rounded-xl border border-rose-200/90 dark:border-rose-500/25 bg-rose-50/85 dark:bg-rose-500/10 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200">
+            <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
             <span>
               {highAwaiting > 0 ? (
                 <>
-                  <strong className="text-red-600 dark:text-red-400 tabular-nums">
+                  <strong className="text-rose-700 dark:text-rose-400 tabular-nums">
                     {highAwaiting} of {summary.high}
                   </strong>{" "}
                   urgent cases still need help ({highIntervened} already getting care)
@@ -351,7 +349,7 @@ export default function DashboardPage() {
               ) : (
                 <>
                   All{" "}
-                  <strong className="text-emerald-600 dark:text-emerald-400 tabular-nums">
+                  <strong className="text-emerald-700 dark:text-emerald-400 tabular-nums">
                     {summary.high}
                   </strong>{" "}
                   urgent cases are getting care
@@ -361,7 +359,7 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => router.push("/dashboard/records?vaccination=incomplete")}
-                className="font-semibold text-amber-700 dark:text-amber-300 underline hover:opacity-80 tabular-nums"
+                className="font-semibold text-amber-700 dark:text-amber-300 hover:underline tabular-nums"
               >
                 {unvacCount.toLocaleString()} ({unvacPct}%) missed or incomplete vaccines
               </button>
@@ -370,281 +368,211 @@ export default function DashboardPage() {
           <button
             type="button"
             onClick={() => router.push("/dashboard/records?risk=High")}
-            className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-red-100/90 dark:bg-red-500/20 text-xs font-semibold text-red-700 dark:text-red-200 hover:bg-red-200/70 shrink-0 transition-colors"
+            className="text-xs font-semibold text-rose-700 dark:text-rose-300 hover:underline inline-flex items-center gap-1 shrink-0"
           >
             View Urgent Cases <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Row 1: 4 Sparkline KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {/* Row 1: 4 Sleek Compact KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
         <button
           type="button"
           onClick={() => router.push("/dashboard/records")}
-          className="surface-card stat-card p-5 text-left flex flex-col justify-between"
+          className="surface-card stat-card px-4 py-3.5 text-left"
         >
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-500/15 flex items-center justify-center">
-                <Users size={18} className="text-blue-600 dark:text-blue-400" />
-              </div>
-              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Total Children
-              </span>
-            </div>
-            <ChevronRight size={15} className="text-slate-400" />
+          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+            Total Children
           </div>
           <div className="flex items-end justify-between gap-2">
             <div>
-              <div className="text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums leading-none">
+              <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums leading-none">
                 {total.toLocaleString()}
               </div>
-              <div className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold mt-2 tabular-nums">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
                 {summary.low.toLocaleString()} healthy · {summary.medium.toLocaleString()} to watch
               </div>
             </div>
-            <SparkWave
-              color="#3b82f6"
-              id="sparkBlue"
-              path="M 0 32 Q 18 28 30 22 T 60 20 T 86 12 T 110 8"
-            />
+            <SparkLine color="#2563eb" id="spBlue" path="M 0 26 Q 18 22 34 15 T 64 17 T 96 8" />
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => router.push("/dashboard/schemes")}
-          className="surface-card stat-card p-5 text-left flex flex-col justify-between"
+          className="surface-card stat-card px-4 py-3.5 text-left"
         >
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 flex items-center justify-center">
-                <CheckCircle2 size={18} className="text-emerald-600 dark:text-emerald-400" />
-              </div>
-              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Receiving Care
-              </span>
-            </div>
-            <ChevronRight size={15} className="text-slate-400" />
+          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+            Receiving Care
           </div>
           <div className="flex items-end justify-between gap-2">
             <div>
-              <div className="text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums leading-none">
+              <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums leading-none">
                 {intervenedPct}%
               </div>
-              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-2 tabular-nums">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
                 {highIntervened} of {summary.high} urgent cases
               </div>
             </div>
-            <SparkWave
-              color="#10b981"
-              id="sparkGreen"
-              path="M 0 30 Q 20 26 35 18 T 66 21 T 92 11 T 110 7"
-            />
+            <SparkLine color="#10b981" id="spGreen" path="M 0 24 Q 20 20 38 14 T 68 18 T 96 6" />
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => router.push("/dashboard/records?risk=High")}
-          className="surface-card stat-card p-5 text-left flex flex-col justify-between"
+          className="surface-card stat-card px-4 py-3.5 text-left"
         >
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-red-500/15 flex items-center justify-center">
-                <AlertTriangle size={18} className="text-rose-600 dark:text-red-400" />
-              </div>
-              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Urgent Cases
-              </span>
-            </div>
-            <ChevronRight size={15} className="text-slate-400" />
+          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+            Urgent Cases
           </div>
           <div className="flex items-end justify-between gap-2">
             <div>
-              <div className="text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums leading-none">
+              <div className="text-2xl font-bold text-rose-600 dark:text-rose-400 tabular-nums leading-none">
                 {summary.high.toLocaleString()}
               </div>
-              <div className="text-[11px] text-rose-600 dark:text-red-400 font-semibold mt-2 tabular-nums">
-                {summary.mom_high_delta !== null &&
-                summary.mom_high_delta !== undefined &&
-                summary.mom_high_delta !== 0
-                  ? summary.mom_high_delta < 0
-                    ? `↓ ${Math.abs(summary.mom_high_delta)} vs last month`
-                    : `↑ ${summary.mom_high_delta} vs last month`
-                  : `${highPct}% of all children`}
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
+                {highPct}% of all children
               </div>
             </div>
-            <SparkWave
-              color="#ef4444"
-              id="sparkRed"
-              path="M 0 18 Q 18 28 38 22 T 70 14 T 94 20 T 110 10"
-            />
+            <SparkLine color="#e11d48" id="spRed" path="M 0 20 Q 22 10 42 18 T 70 11 T 96 22" />
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => router.push("/dashboard/records?vaccination=incomplete")}
-          className="surface-card stat-card p-5 text-left flex flex-col justify-between"
+          className="surface-card stat-card px-4 py-3.5 text-left"
         >
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-violet-50 dark:bg-violet-500/15 flex items-center justify-center">
-                <Shield size={18} className="text-violet-600 dark:text-violet-400" />
-              </div>
-              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Missed Vaccines
-              </span>
-            </div>
-            <ChevronRight size={15} className="text-slate-400" />
+          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+            Missed Vaccines
           </div>
           <div className="flex items-end justify-between gap-2">
             <div>
-              <div className="text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums leading-none">
+              <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums leading-none">
                 {unvacCount.toLocaleString()}
               </div>
-              <div className="text-[11px] text-violet-600 dark:text-violet-400 font-semibold mt-2 tabular-nums">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
                 {unvacPct}% not fully vaccinated
               </div>
             </div>
-            <SparkWave
-              color="#8b5cf6"
-              id="sparkViolet"
-              path="M 0 28 Q 20 18 40 24 T 72 13 T 96 18 T 110 9"
-            />
+            <SparkLine color="#7c3aed" id="spViolet" path="M 0 22 Q 20 14 44 20 T 72 12 T 96 15" />
           </div>
         </button>
       </div>
 
-      {/* Row 2: 3 Balanced Summary Cards matching reference image */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Card 1: Cohort Risk Split */}
-        <div className="surface-card p-5 space-y-3">
-          <div className="flex items-center justify-between">
+      {/* Row 2: 3 Modern Horizontal Summary Cards */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
+        {/* Card 1: Children by Health Status */}
+        <div className="surface-card p-4 space-y-3">
+          <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
               Children by Health Status
             </h2>
-            <span className="text-[11px] text-slate-400 tabular-nums">
+            <p className="text-[11px] text-slate-400 tabular-nums">
               {total.toLocaleString()} total
-            </span>
+            </p>
           </div>
-          <div className="space-y-2.5">
-            <div className="rounded-xl px-4 py-3 bg-emerald-50/90 dark:bg-emerald-500/10 flex items-center justify-between">
-              <div className="flex items-baseline gap-2.5">
-                <span className="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-                  {summary.low.toLocaleString()}
+          <div className="space-y-3">
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                  Healthy: {summary.low.toLocaleString()}
                 </span>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 tabular-nums">
                   {lowPct}%
                 </span>
               </div>
-              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                Healthy
-              </span>
+              <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                  style={{ width: `${lowPct}%` }}
+                />
+              </div>
             </div>
-            <div className="rounded-xl px-4 py-3 bg-amber-50/90 dark:bg-amber-500/10 flex items-center justify-between">
-              <div className="flex items-baseline gap-2.5">
-                <span className="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-                  {summary.medium.toLocaleString()}
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                  Needs Watching: {summary.medium.toLocaleString()}
                 </span>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 tabular-nums">
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 tabular-nums">
                   {medPct}%
                 </span>
               </div>
-              <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-                Needs Watching
-              </span>
+              <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-amber-500 transition-all duration-500"
+                  style={{ width: `${medPct}%` }}
+                />
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Card 2: Immunization & Nutrition Mix */}
-        <div className="surface-card p-5 flex flex-col justify-between">
+        {/* Card 2: Vaccination Status */}
+        <div className="surface-card p-4 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Vaccination Status
-              </h2>
-              <button
-                type="button"
-                onClick={() => router.push("/dashboard/risk")}
-                className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
-              >
-                <HeartPulse size={12} />
-                {hasFieldLabs
-                  ? `${summary.muac_sam_count ?? 0} Severe Arm · ${summary.lab_confirmed_count ?? 0} Blood Tests`
-                  : "Add Health Check"}
-              </button>
-            </div>
-            <div className="text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white mb-1">
+              Vaccination Status
+            </h2>
+            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
               {vacPct}%
             </div>
-            <div className="text-xs text-emerald-600 dark:text-emerald-400 font-medium mt-0.5">
-              Breastfeeding {bfPct}% · POSHAN {poshanPct}%
+          </div>
+
+          <div className="my-2.5 space-y-1.5">
+            <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
+              <div className="h-full bg-blue-600" style={{ width: `${vacPct}%` }} />
+              <div className="h-full bg-slate-200 dark:bg-slate-700" style={{ width: `${unvacPct}%` }} />
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              <span>{vacPct}% Complete</span>
+              <span>{unvacPct}% Partial/None</span>
             </div>
           </div>
 
-          <div className="mt-4 space-y-2.5">
-            <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
-              <div
-                className="h-full bg-blue-600 transition-all duration-500"
-                style={{ width: `${vacPct}%` }}
-              />
-              <div
-                className="h-full bg-amber-400 transition-all duration-500"
-                style={{ width: `${unvacPct}%` }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-blue-600" />
-                Complete <strong>{vacPct}%</strong>
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-amber-400" />
-                Partial / None <strong>{unvacPct}%</strong>
-              </span>
-            </div>
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-300 tabular-nums">
+              Breastfeeding {bfPct}%
+            </span>
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-300 tabular-nums">
+              POSHAN {poshanPct}%
+            </span>
+            <button
+              type="button"
+              onClick={() => router.push("/dashboard/risk")}
+              className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-500/15 text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 inline-flex items-center gap-0.5"
+            >
+              <Plus size={11} /> Add Health Check
+            </button>
           </div>
         </div>
 
-        {/* Card 3: High-Risk Care Coverage Gauge */}
-        <div className="surface-card p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Care for Urgent Cases
-            </h2>
-            <span className="text-[11px] text-slate-400 tabular-nums">
-              {pendingReferrals} clinic referrals
-            </span>
-          </div>
-          <SemiCircleGauge pct={intervenedPct} inCare={highIntervened} awaiting={highAwaiting} />
+        {/* Card 3: Care for Urgent Cases Donut */}
+        <div className="surface-card p-4 flex flex-col justify-between">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white mb-1">
+            Care for Urgent Cases
+          </h2>
+          <CareDonutRing pct={intervenedPct} inCare={highIntervened} awaiting={highAwaiting} />
         </div>
       </div>
 
-      {/* Row 3: 10-District Risk Chart + Clickable Malnutrition Indicators */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="surface-card p-5 lg:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                Districts Needing Help
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {distChartMode === "pct"
-                  ? "Share of children needing care or monitoring in each district"
-                  : "Total number of children in each district"}
-              </p>
-            </div>
-            <div className="flex rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-0.5 text-[11px]">
+      {/* Row 3: Modern Bento Analytics Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
+        {/* Left: Districts Needing Help Horizontal Pill Bars */}
+        <div className="surface-card p-4 lg:col-span-6 flex flex-col">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Districts Needing Help
+            </h3>
+            <div className="flex rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-0.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => setDistChartMode("pct")}
-                className={`px-3 py-1 rounded-full font-medium transition-all ${
+                className={`px-2.5 py-0.5 rounded-md font-medium transition-all ${
                   distChartMode === "pct"
-                    ? "bg-white dark:bg-blue-600 text-blue-700 dark:text-white shadow-sm"
+                    ? "bg-white dark:bg-blue-600 text-slate-900 dark:text-white shadow-sm"
                     : "text-slate-500 dark:text-slate-400"
                 }`}
               >
@@ -653,9 +581,9 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => setDistChartMode("count")}
-                className={`px-3 py-1 rounded-full font-medium transition-all ${
+                className={`px-2.5 py-0.5 rounded-md font-medium transition-all ${
                   distChartMode === "count"
-                    ? "bg-white dark:bg-blue-600 text-blue-700 dark:text-white shadow-sm"
+                    ? "bg-white dark:bg-blue-600 text-slate-900 dark:text-white shadow-sm"
                     : "text-slate-500 dark:text-slate-400"
                 }`}
               >
@@ -664,271 +592,224 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <ResponsiveContainer width="100%" height={310}>
-            <BarChart data={distChartData} layout="vertical" margin={{ left: 4, right: 16 }}>
-              <XAxis
-                type="number"
-                tick={{ fontSize: 10 }}
-                unit={distChartMode === "pct" ? "%" : ""}
-              />
-              <YAxis
-                type="category"
-                dataKey="district"
-                width={116}
-                interval={0}
-                tick={{ fontSize: 11 }}
-              />
-              <Tooltip content={<ChartTooltip />} />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              {distChartMode === "pct" ? (
-                <>
-                  <Bar dataKey="highPct" name="High Risk %" fill="#ef4444" stackId="riskPct" />
-                  <Bar
-                    dataKey="mediumPct"
-                    name="Medium Risk %"
-                    fill="#2563eb"
-                    stackId="riskPct"
-                    radius={[0, 5, 5, 0]}
-                  />
-                </>
-              ) : (
-                <>
-                  <Bar dataKey="high" name="High" fill="#ef4444" stackId="cnt" />
-                  <Bar dataKey="medium" name="Medium" fill="#f59e0b" stackId="cnt" />
-                  <Bar
-                    dataKey="low"
-                    name="Low"
-                    fill="#2563eb"
-                    stackId="cnt"
-                    radius={[0, 5, 5, 0]}
-                  />
-                </>
-              )}
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-
-        <div className="surface-card p-5 lg:col-span-5 flex flex-col justify-between">
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-              <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                Common Deficiencies
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Click any item to see those children
-              </p>
-              </div>
-              <div className="flex rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setIndScale("100")}
-                  className={`px-2.5 py-1 rounded-full font-medium transition-all ${
-                    indScale === "100"
-                      ? "bg-white dark:bg-blue-600 text-blue-700 dark:text-white shadow-sm"
-                      : "text-slate-500 dark:text-slate-400"
-                  }`}
-                >
-                  0–100%
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIndScale("25")}
-                  className={`px-2.5 py-1 rounded-full font-medium transition-all ${
-                    indScale === "25"
-                      ? "bg-white dark:bg-blue-600 text-blue-700 dark:text-white shadow-sm"
-                      : "text-slate-500 dark:text-slate-400"
-                  }`}
-                >
-                  Zoom 0–25%
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-2.5">
-              {indicators.map(({ key, name, value, count, color }) => {
-                const widthPct = Math.min(100, (value / scaleCeiling) * 100);
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => router.push(`/dashboard/records?deficiency=${key}`)}
-                    className="w-full text-left group rounded-xl p-1.5 -mx-1.5 hover:bg-blue-50/70 dark:hover:bg-slate-800/70 transition-colors"
-                  >
-                    <div className="flex justify-between text-xs mb-1">
-                      <span className="text-slate-700 dark:text-slate-300 group-hover:text-blue-700 dark:group-hover:text-blue-300 font-medium flex items-center gap-1">
-                        {name}
-                        <ArrowUpRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                      </span>
-                      <span className="font-mono font-bold tabular-nums" style={{ color }}>
-                        {count.toLocaleString()} ({value}%)
-                      </span>
-                    </div>
-                    <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-500"
-                        style={{
-                          width: `${widthPct}%`,
-                          background: `linear-gradient(90deg, ${color}aa, ${color})`,
-                        }}
-                      />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="flex-1 min-h-[290px]">
+            <ResponsiveContainer width="100%" height={300}>
+              <BarChart
+                data={distChartData}
+                layout="vertical"
+                margin={{ top: 4, left: 4, right: 16, bottom: 4 }}
+                barSize={14}
+              >
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" strokeOpacity={0.7} />
+                <XAxis
+                  type="number"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 10, fill: "#64748b" }}
+                  unit={distChartMode === "pct" ? "%" : ""}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="district"
+                  axisLine={false}
+                  tickLine={false}
+                  width={108}
+                  interval={0}
+                  tick={{ fontSize: 11, fill: "#475569", fontWeight: 500 }}
+                />
+                <Tooltip content={<ChartTooltip />} cursor={{ fill: "rgba(37,99,235,0.05)" }} />
+                {distChartMode === "pct" ? (
+                  <>
+                    <Bar dataKey="highPct" name="High Risk %" fill="#e11d48" stackId="riskPct" radius={[4, 0, 0, 4]} />
+                    <Bar
+                      dataKey="mediumPct"
+                      name="Medium Risk %"
+                      fill="#2563eb"
+                      stackId="riskPct"
+                      radius={[0, 6, 6, 0]}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Bar dataKey="high" name="Urgent" fill="#e11d48" stackId="cnt" />
+                    <Bar dataKey="medium" name="Watch" fill="#f59e0b" stackId="cnt" />
+                    <Bar dataKey="low" name="Healthy" fill="#2563eb" stackId="cnt" radius={[0, 6, 6, 0]} />
+                  </>
+                )}
+              </BarChart>
+            </ResponsiveContainer>
           </div>
 
-          <div className="mt-4 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <div className="flex justify-between text-[10px] font-mono text-slate-400 tabular-nums">
-              {scaleTicks.map((t) => (
-                <span key={t}>{t}</span>
+          <div className="flex items-center justify-center gap-5 pt-2 text-[11px] font-medium text-slate-600 dark:text-slate-400">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-rose-600" />
+              {distChartMode === "pct" ? "High Risk %" : "Urgent"}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-blue-600" />
+              {distChartMode === "pct" ? "Medium Risk %" : "Healthy"}
+            </span>
+            {distChartMode === "count" && (
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-amber-500" />
+                Watch
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Right Stack: Common Deficiencies + Forecast & Districts */}
+        <div className="lg:col-span-6 flex flex-col gap-3.5">
+          {/* Top: Compact 3-Column Common Deficiencies Grid */}
+          <div className="surface-card p-4">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-3">
+              Common Deficiencies
+            </h3>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3">
+              {indicators.map(({ key, name, value, count }) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => router.push(`/dashboard/records?deficiency=${key}`)}
+                  className="text-left group"
+                >
+                  <div className="flex items-center justify-between text-[11px] mb-1 gap-1">
+                    <span className="font-medium text-slate-700 dark:text-slate-300 group-hover:text-blue-600 truncate">
+                      {name}
+                    </span>
+                    <span className="tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                      <strong className="text-slate-900 dark:text-white">{value}%</strong> · {count}
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-blue-600 group-hover:bg-blue-500 transition-all duration-500"
+                      style={{ width: `${Math.min(100, Math.max(value > 0 ? 4 : 0, value * 4))}%` }}
+                    />
+                  </div>
+                </button>
               ))}
             </div>
-            <div className="text-[10px] text-slate-400 mt-1 text-center">
-              Explicit {indScale === "100" ? "0–100% Cohort Scale" : "0–25% Zoomed Scale"}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Row 4: Forecast + Karnataka District Matrix */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="surface-card p-5 lg:col-span-7 flex flex-col justify-between">
-          <div className="mb-4">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Next 6 Months Outlook
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {obsHighSeries.length >= 3
-                ? "Updated from recent monthly visits"
-                : "Estimated from current numbers"}{" "}
-              (Urgent: {summary.high} · Needs watching: {summary.medium})
-            </p>
           </div>
 
-          {forecastSeries.length > 0 ? (
-            <ResponsiveContainer width="100%" height={235}>
-              <AreaChart data={forecastSeries} margin={{ left: -10, right: 8 }}>
-                <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                <YAxis
-                  yAxisId="left"
-                  tick={{ fontSize: 11 }}
-                  domain={[0, (max: number) => Math.max(80, Math.ceil(max * 1.2))]}
-                />
-                <Tooltip content={<ChartTooltip />} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Area
-                  yAxisId="left"
-                  type="monotone"
-                  dataKey="high_ci_band"
-                  name="Expected range"
-                  legendType="rect"
-                  stroke="#ef4444"
-                  strokeOpacity={0.5}
-                  strokeDasharray="3 3"
-                  fill="#ef444428"
-                />
-                <Line
-                  yAxisId="left"
-                  type="monotone"
-                  dataKey="high_predicted"
-                  name="Urgent Cases"
-                  stroke="#dc2626"
-                  strokeWidth={2.5}
-                  dot={{ r: 3.5, fill: "#dc2626" }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="h-52 flex items-center justify-center text-xs text-slate-400">
-              Loading 6-month outlook...
-            </div>
-          )}
+          {/* Bottom Split: Smooth Outlook Spline + Compact All 10 Districts */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 flex-1">
+            <div className="surface-card p-4 sm:col-span-7 flex flex-col justify-between relative">
+              <div className="flex items-start justify-between gap-2 mb-1">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Next 6 Months Outlook
+                </h3>
+                {lastPoint && (
+                  <button
+                    type="button"
+                    onClick={() => router.push("/dashboard/forecast")}
+                    className="rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/95 dark:bg-emerald-500/15 px-2.5 py-1.5 text-left text-[10px] leading-snug text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100 transition-colors shrink-0"
+                  >
+                    <div className="font-bold">Expected by {lastPoint.month}:</div>
+                    <div className="tabular-nums">
+                      {lastPoint.high_predicted} urgent ({lastPoint.high_lower}–{lastPoint.high_upper})
+                    </div>
+                    <div className="font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5">
+                      Try Improvement Plan →
+                    </div>
+                  </button>
+                )}
+              </div>
 
-          <div className="mt-3 px-3.5 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/80 dark:border-emerald-500/20 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-700 dark:text-emerald-300">
-            <span className="flex items-center gap-2 tabular-nums font-medium">
-              <TrendingDown className="w-4 h-4 shrink-0" />
-              {forecastSeries[5]
-                ? `Expected by ${forecastSeries[5].month}: ${forecastSeries[5].high_predicted} urgent cases (between ${forecastSeries[5].high_lower}–${forecastSeries[5].high_upper})`
-                : "6-month outlook"}
-            </span>
-            <button
-              type="button"
-              onClick={() => router.push("/dashboard/forecast")}
-              className="font-semibold underline hover:opacity-80"
-            >
-              Try Improvement Plan →
-            </button>
-          </div>
-        </div>
-
-        <div className="surface-card p-5 lg:col-span-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                All 10 Districts
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {matrixSort === "pct" ? "Highest % urgent first" : "Most urgent cases first"}
-              </p>
+              {forecastSeries.length > 0 ? (
+                <ResponsiveContainer width="100%" height={155}>
+                  <AreaChart data={forecastSeries} margin={{ top: 8, left: -18, right: 8, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="outlookFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#2563eb" stopOpacity={0.22} />
+                        <stop offset="100%" stopColor="#2563eb" stopOpacity={0.01} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" strokeOpacity={0.7} />
+                    <XAxis
+                      dataKey="month"
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fontSize: 10, fill: "#64748b" }}
+                    />
+                    <YAxis
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fontSize: 10, fill: "#64748b" }}
+                      domain={[0, (max: number) => Math.max(80, Math.ceil(max * 1.15))]}
+                    />
+                    <Tooltip content={<ChartTooltip />} />
+                    <Area
+                      type="monotone"
+                      dataKey="high_ci_band"
+                      name="Expected range"
+                      stroke="none"
+                      fill="#93c5fd"
+                      fillOpacity={0.25}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="high_predicted"
+                      name="Urgent Cases"
+                      stroke="#2563eb"
+                      strokeWidth={2.5}
+                      fill="url(#outlookFill)"
+                      dot={{ r: 3.5, fill: "#ffffff", stroke: "#2563eb", strokeWidth: 2 }}
+                      activeDot={{ r: 5, fill: "#2563eb" }}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-36 flex items-center justify-center text-xs text-slate-400">
+                  Loading outlook...
+                </div>
+              )}
             </div>
-            <div className="flex rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-0.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => setMatrixSort("pct")}
-                className={`px-2.5 py-1 rounded-full font-medium transition-all ${
-                  matrixSort === "pct"
-                    ? "bg-white dark:bg-blue-600 text-blue-700 dark:text-white shadow-sm"
-                    : "text-slate-500 dark:text-slate-400"
-                }`}
-              >
-                By % Urgent
-              </button>
-              <button
-                type="button"
-                onClick={() => setMatrixSort("count")}
-                className={`px-2.5 py-1 rounded-full font-medium transition-all ${
-                  matrixSort === "count"
-                    ? "bg-white dark:bg-blue-600 text-blue-700 dark:text-white shadow-sm"
-                    : "text-slate-500 dark:text-slate-400"
-                }`}
-              >
-                By Count
-              </button>
-            </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-2.5 max-h-[300px] overflow-y-auto pr-1">
-            {sortedMatrix.map((d) => {
-              const distHighPct = d.total ? ((d.high / d.total) * 100).toFixed(2) : "0.00";
-              const isSelected = district === d.district;
-              return (
+            <div className="surface-card p-4 sm:col-span-5 flex flex-col">
+              <div className="flex items-center justify-between gap-1 mb-2.5">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  All 10 Districts
+                </h2>
                 <button
-                  key={d.district}
                   type="button"
-                  onClick={() => setDistrict(isSelected ? "All" : d.district)}
-                  className={`text-left rounded-xl border p-3 transition-colors ${
-                    isSelected
-                      ? "border-blue-500 bg-blue-50 dark:bg-blue-500/15"
-                      : "border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 hover:border-blue-300 hover:bg-blue-50/50 dark:hover:border-blue-500/40"
-                  }`}
+                  onClick={() => setMatrixSort(matrixSort === "pct" ? "count" : "pct")}
+                  className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-blue-50 shrink-0"
                 >
-                  <div className="flex items-center justify-between gap-1 mb-0.5">
-                    <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                      {d.district}
-                    </span>
-                    <span className="text-[10px] font-mono text-red-600 dark:text-red-400 font-bold tabular-nums">
-                      {distHighPct}%
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                    <span className="text-red-600 dark:text-red-400 font-semibold">{d.high} High</span>{" "}
-                    · {d.medium} Med · {d.total}
-                  </div>
+                  {matrixSort === "pct" ? "% Urgent" : "Count"}
                 </button>
-              );
-            })}
+              </div>
+              <div className="space-y-1 overflow-y-auto max-h-[168px] pr-1">
+                {sortedMatrix.map((d, idx) => {
+                  const distHighPct = d.total ? ((d.high / d.total) * 100).toFixed(2) : "0.00";
+                  const isSelected = district === d.district;
+                  return (
+                    <button
+                      key={d.district}
+                      type="button"
+                      onClick={() => setDistrict(isSelected ? "All" : d.district)}
+                      className={`w-full flex items-center justify-between text-xs px-2 py-1.5 rounded-lg transition-colors ${
+                        isSelected
+                          ? "bg-blue-50 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 font-semibold"
+                          : "hover:bg-slate-50 dark:hover:bg-slate-800/70 text-slate-700 dark:text-slate-300"
+                      }`}
+                    >
+                      <span className="truncate font-medium">{d.district}</span>
+                      <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                        <span className="font-semibold text-slate-900 dark:text-white">
+                          {matrixSort === "pct" ? `${distHighPct}%` : d.high}
+                        </span>
+                        {idx === 0 && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-500/20 text-rose-600 dark:text-rose-300">
+                            High
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
       </div>
