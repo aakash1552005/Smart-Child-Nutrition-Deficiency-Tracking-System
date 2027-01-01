@@ -14,7 +14,7 @@ import {
   PlusCircle,
   Download,
 } from "lucide-react";
-import { WELFARE_SCHEMES } from "@/lib/constants";
+import { escapeCsvCell, WELFARE_SCHEMES } from "@/lib/constants";
 import {
   enrollChildInScheme,
   fetchChildRecords,
@@ -41,10 +41,13 @@ export default function SchemesPage() {
   const [riskFilter, setRiskFilter] = useState("All");
   const [localDist, setLocalDist] = useState("UseGlobal");
   const [search, setSearch] = useState("");
+  const [queuePage, setQueuePage] = useState(0);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
 
   const effectiveDistrict = localDist === "UseGlobal" ? district : localDist;
+  const QUEUE_PAGE_SIZE = 50;
 
   const { data: coverage, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["schemes", effectiveDistrict],
@@ -52,7 +55,15 @@ export default function SchemesPage() {
   });
 
   const { data: queueRes, isLoading: queueLoading } = useQuery({
-    queryKey: ["scheme-unenrolled", activeScheme, effectiveDistrict, riskFilter, ageBand, search],
+    queryKey: [
+      "scheme-unenrolled",
+      activeScheme,
+      effectiveDistrict,
+      riskFilter,
+      ageBand,
+      search,
+      queuePage,
+    ],
     queryFn: () =>
       fetchChildRecords({
         district: effectiveDistrict,
@@ -61,8 +72,8 @@ export default function SchemesPage() {
         min_age_months: activeScheme === "mid_day_meal" ? 36 : undefined,
         search,
         scheme_unenrolled: activeScheme ?? undefined,
-        limit: 50,
-        offset: 0,
+        limit: QUEUE_PAGE_SIZE,
+        offset: queuePage * QUEUE_PAGE_SIZE,
       }),
     enabled: Boolean(activeScheme),
   });
@@ -118,21 +129,51 @@ export default function SchemesPage() {
     }
   }
 
-  function exportOutreachCSV() {
-    if (!unenrolledList.length || !activeScheme) return;
-    const cols = ["child_id", "age_months", "gender", "district", "risk_label", "vaccination_status", "breastfeeding"];
-    const lines = [
-      cols.join(","),
-      ...unenrolledList.map((r: any) => cols.map((c) => r[c] ?? "").join(",")),
-    ];
-    const blob = new Blob([lines.join("\n")], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `outreach_${activeScheme}_${effectiveDistrict}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    logAudit("Schemes", `Exported ${unenrolledList.length} unenrolled outreach rows for ${activeScheme}`);
+  async function exportOutreachCSV() {
+    if (!activeScheme || exportingCsv) return;
+    setExportingCsv(true);
+    try {
+      const cols = [
+        "child_id",
+        "age_months",
+        "gender",
+        "district",
+        "risk_label",
+        "vaccination_status",
+        "breastfeeding",
+      ];
+      const allRows: any[] = [];
+      for (let off = 0; off < 5000; off += 500) {
+        const res = await fetchChildRecords({
+          district: effectiveDistrict,
+          risk_label: riskFilter,
+          age_band: ageBand,
+          min_age_months: activeScheme === "mid_day_meal" ? 36 : undefined,
+          search,
+          scheme_unenrolled: activeScheme,
+          limit: 500,
+          offset: off,
+        });
+        if (!res.data.length) break;
+        allRows.push(...res.data);
+        if (res.data.length < 500) break;
+      }
+      if (!allRows.length) return;
+      const lines = [
+        cols.join(","),
+        ...allRows.map((r: any) => cols.map((c) => escapeCsvCell(r[c])).join(",")),
+      ];
+      const blob = new Blob([lines.join("\n")], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `outreach_${activeScheme}_${effectiveDistrict}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      logAudit("Schemes", `Exported ${allRows.length} unenrolled outreach rows for ${activeScheme}`);
+    } finally {
+      setExportingCsv(false);
+    }
   }
 
   return (
@@ -250,7 +291,10 @@ export default function SchemesPage() {
                         id="scheme-queue-search"
                         aria-label="Filter scheme outreach queue by Child ID"
                         value={search}
-                        onChange={(e) => setSearch(e.target.value)}
+                        onChange={(e) => {
+                          setSearch(e.target.value);
+                          setQueuePage(0);
+                        }}
                         placeholder="Filter Child ID..."
                         className="input-field w-full rounded-lg pl-8 pr-3 py-1.5 text-xs"
                       />
@@ -259,7 +303,10 @@ export default function SchemesPage() {
                       id="scheme-queue-district"
                       aria-label="Filter scheme outreach queue by district"
                       value={localDist}
-                      onChange={(e) => setLocalDist(e.target.value)}
+                      onChange={(e) => {
+                        setLocalDist(e.target.value);
+                        setQueuePage(0);
+                      }}
                       className="input-field rounded-lg px-3 py-1.5 text-xs"
                     >
                       <option value="UseGlobal">Global ({district})</option>
@@ -274,7 +321,10 @@ export default function SchemesPage() {
                       id="scheme-queue-risk"
                       aria-label="Filter scheme outreach queue by risk level"
                       value={riskFilter}
-                      onChange={(e) => setRiskFilter(e.target.value)}
+                      onChange={(e) => {
+                        setRiskFilter(e.target.value);
+                        setQueuePage(0);
+                      }}
                       className="input-field rounded-lg px-3 py-1.5 text-xs"
                     >
                       <option value="All">All Risks</option>
@@ -285,9 +335,10 @@ export default function SchemesPage() {
                     <button
                       type="button"
                       onClick={exportOutreachCSV}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700"
+                      disabled={exportingCsv}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700 disabled:opacity-50"
                     >
-                      <Download className="w-3.5 h-3.5" /> Outreach CSV
+                      <Download className="w-3.5 h-3.5" /> {exportingCsv ? "Exporting..." : "Outreach CSV"}
                     </button>
                     <span className="text-xs text-slate-400 tabular-nums ml-auto">
                       {queueTotal.toLocaleString()} matching
@@ -367,6 +418,32 @@ export default function SchemesPage() {
                       </tbody>
                     </table>
                   </div>
+
+                  {queueTotal > QUEUE_PAGE_SIZE && (
+                    <div className="px-5 py-2.5 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
+                      <span className="tabular-nums">
+                        Page {queuePage + 1} of {Math.max(1, Math.ceil(queueTotal / QUEUE_PAGE_SIZE))}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={queuePage === 0}
+                          onClick={() => setQueuePage((p) => Math.max(0, p - 1))}
+                          className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40"
+                        >
+                          Previous
+                        </button>
+                        <button
+                          type="button"
+                          disabled={(queuePage + 1) * QUEUE_PAGE_SIZE >= queueTotal}
+                          onClick={() => setQueuePage((p) => p + 1)}
+                          className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

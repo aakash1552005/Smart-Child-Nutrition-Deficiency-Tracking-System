@@ -127,3 +127,13 @@ export function matchesAgeBand(ageMonths: number, ageBand: string): boolean {
 export function isTruthyFlag(val: unknown): boolean {
   return val === 1 || val === true || val === "true" || val === "Yes" || val === "yes";
 }
+
+/** Escape a CSV cell against RFC 4180 delimiters and spreadsheet formula injection (=, +, -, @, tab, CR). */
+export function escapeCsvCell(val: unknown): string {
+  const raw = val === null || val === undefined ? "" : String(val);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replaceAll('"', '""')}"`;
+  }
+  return safe;
+}

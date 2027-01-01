@@ -20,7 +20,7 @@ import {
 import { createClient } from "@/lib/supabase";
 import { checkHealth } from "@/lib/ml-api";
 import { enqueueOfflineCapture } from "@/lib/offline-queue";
-import { KARNATAKA_DISTRICTS } from "@/lib/constants";
+import { escapeCsvCell, KARNATAKA_DISTRICTS } from "@/lib/constants";
 import {
   fetchAuditLogs,
   fetchOverviewMetrics,
@@ -29,6 +29,7 @@ import {
   invokeAdminUsers,
   logAudit,
   registerChildRecord,
+  syncOfflineCaptures,
   triggerHighRiskAlert,
   updateSystemSettings,
   type StaffRole,
@@ -134,9 +135,11 @@ function OverviewTab() {
           { label: "Database", status: dbState.status, ok: dbState.ok, detail: dbState.detail },
           {
             label: "Clinical ML Models",
-            status: "8 Calibrated Models",
-            ok: true,
-            detail: "WHO LMS + XGBoost + LightGBM + RF + TreeSHAP",
+            status: apiState.ok ? "8 Calibrated Models" : apiState.status,
+            ok: apiState.ok,
+            detail: apiState.ok
+              ? "WHO LMS + XGBoost + LightGBM + RF + TreeSHAP"
+              : "Waiting for ML service health check",
           },
           { label: "API Backend", status: apiState.status, ok: apiState.ok, detail: apiState.detail },
           {
@@ -178,21 +181,30 @@ function SyncTab() {
     total: number;
     rpcMode: string;
     high: number;
+    offlineSynced: number;
+    offlineFailed: number;
     timestamp: string;
   } | null>(null);
 
   async function runIntegrityAudit() {
     setStatus("syncing");
     try {
+      const queueRes = await syncOfflineCaptures();
       const ov = await fetchOverviewMetrics("All", "All");
       const now = new Date().toISOString();
       await updateSystemSettings({ last_sync_at: now }).catch(() => {});
-      await logAudit("Sync", `Verified ${ov.summary.total} child_records (${ov.source})`, "child_records");
+      await logAudit(
+        "Sync",
+        `Verified ${ov.summary.total} child_records (${ov.source}); offline queue synced ${queueRes.synced}, failed ${queueRes.failed}`,
+        "child_records"
+      );
       await queryClient.invalidateQueries();
       setReport({
         total: ov.summary.total,
         rpcMode: ov.source === "rpc" ? "PostgreSQL RPC Active" : "Paginated Query Fallback",
         high: ov.summary.high,
+        offlineSynced: queueRes.synced,
+        offlineFailed: queueRes.failed,
         timestamp: new Date().toLocaleString("en-IN"),
       });
       setStatus("done");
@@ -234,7 +246,9 @@ function SyncTab() {
           </div>
           <div className="text-slate-300 tabular-nums">
             Records verified: <strong>{report.total.toLocaleString()}</strong> · High Risk:{" "}
-            <strong>{report.high}</strong> · Checked at {report.timestamp}
+            <strong>{report.high}</strong> · Offline synced: <strong>{report.offlineSynced}</strong>
+            {report.offlineFailed > 0 ? ` (${report.offlineFailed} failed)` : ""} · Checked at{" "}
+            {report.timestamp}
           </div>
         </div>
       )}
@@ -285,7 +299,7 @@ function ExportTab() {
         const lines = [
           headers.join(","),
           ...allRows.map((row) =>
-            headers.map((h) => JSON.stringify(row[h] ?? "")).join(",")
+            headers.map((h) => escapeCsvCell(row[h])).join(",")
           ),
         ];
         blob = new Blob([lines.join("\n")], { type: "text/csv" });
@@ -805,7 +819,7 @@ function AuditTab() {
 }
 
 function AddChildTab() {
-  const { districts } = useDashboardContext();
+  const { districts, district: globalDistrict } = useDashboardContext();
   const distOptions = districts.length > 0 ? districts : [...KARNATAKA_DISTRICTS];
   const queryClient = useQueryClient();
   const { data: settingsRes } = useQuery({
@@ -816,7 +830,9 @@ function AddChildTab() {
 
   const [ageMonths, setAgeMonths] = useState("24");
   const [gender, setGender] = useState("Female");
-  const [district, setDistrict] = useState("Kalaburagi");
+  const [district, setDistrict] = useState(
+    globalDistrict && globalDistrict !== "All" ? globalDistrict : "Kalaburagi"
+  );
   const [weightKg, setWeightKg] = useState("9.2");
   const [heightCm, setHeightCm] = useState("78.5");
   const [muacCm, setMuacCm] = useState("");
@@ -847,7 +863,11 @@ function AddChildTab() {
     const age = parseInt(ageMonths, 10);
     const wt = parseFloat(weightKg);
     const ht = parseFloat(heightCm);
-    const hh = parseInt(hhSize, 10) || 4;
+    const hh = parseInt(hhSize, 10);
+    if (Number.isNaN(hh) || hh < 1 || hh > 20) {
+      setErrMsg("Household size must be between 1 and 20.");
+      return;
+    }
     const muac = muacCm.trim() ? parseFloat(muacCm) : null;
     const hb = hemoglobin.trim() ? parseFloat(hemoglobin) : null;
 
@@ -1247,6 +1267,14 @@ function SystemTab() {
 
   async function saveSettings() {
     setMsg("");
+    if (medRisk >= highRisk) {
+      setMsg("Medium Risk Threshold must be strictly less than High Risk Threshold.");
+      return;
+    }
+    if (!Number.isFinite(syncInterval) || syncInterval < 1 || syncInterval > 168) {
+      setMsg("Sync interval must be between 1 and 168 hours.");
+      return;
+    }
     const { error } = await updateSystemSettings({
       high_risk_threshold: highRisk,
       medium_risk_threshold: medRisk,

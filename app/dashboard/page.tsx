@@ -24,7 +24,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
-import { DEFICIENCIES } from "@/lib/constants";
+import { DEFICIENCIES, escapeCsvCell } from "@/lib/constants";
 import { fetchMonthlyRiskSeries, fetchOverviewMetrics } from "@/lib/supabase-data";
 import {
   computeLocalForecastPreview,
@@ -164,8 +164,8 @@ export default function DashboardPage() {
   });
 
   const { data: monthlySeries = [] } = useQuery({
-    queryKey: ["monthly-risk-series", district],
-    queryFn: () => fetchMonthlyRiskSeries(district),
+    queryKey: ["monthly-risk-series", district, ageBand],
+    queryFn: () => fetchMonthlyRiskSeries(district, ageBand),
     staleTime: 5 * 60 * 1000,
   });
 
@@ -292,7 +292,9 @@ export default function DashboardPage() {
     const header = "District,Total,Low,Medium,High,High_Pct";
     const rows = sortedMatrix.map((d) => {
       const pct = d.total ? ((d.high / d.total) * 100).toFixed(2) : "0.00";
-      return `${JSON.stringify(d.district)},${d.total},${d.low},${d.medium},${d.high},${pct}`;
+      return [d.district, d.total, d.low, d.medium, d.high, pct]
+        .map(escapeCsvCell)
+        .join(",");
     });
     const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
@@ -302,6 +304,25 @@ export default function DashboardPage() {
     a.click();
     URL.revokeObjectURL(url);
   }
+
+  function buildSparkPath(vals: number[], fallback: string): string {
+    if (vals.length < 2) return fallback;
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    const span = max - min || 1;
+    return vals
+      .map((v, i) => {
+        const x = Math.round((i / (vals.length - 1)) * 96);
+        const y = Math.round(26 - ((v - min) / span) * 20);
+        return `${i === 0 ? "M" : "L"} ${x} ${y}`;
+      })
+      .join(" ");
+  }
+
+  const distTotals = sortedMatrix.map((d) => d.total);
+  const distHighs = sortedMatrix.map((d) => d.high);
+  const obsHighVals = monthlySeries.map((r) => r.high_count);
+  const fcHighVals = forecastSeries.map((f: any) => Number(f.high_predicted ?? 0));
 
   return (
     <div className="p-4 md:p-5 space-y-4 animate-fade-in">
@@ -394,7 +415,11 @@ export default function DashboardPage() {
                 {summary.low.toLocaleString()} healthy · {summary.medium.toLocaleString()} to watch
               </div>
             </div>
-            <SparkLine color="#2563eb" id="spBlue" path="M 0 26 Q 18 22 34 15 T 64 17 T 96 8" />
+            <SparkLine
+              color="#2563eb"
+              id="spBlue"
+              path={buildSparkPath(distTotals, "M 0 18 L 96 18")}
+            />
           </div>
         </button>
 
@@ -415,7 +440,14 @@ export default function DashboardPage() {
                 {highIntervened} of {summary.high} urgent cases
               </div>
             </div>
-            <SparkLine color="#10b981" id="spGreen" path="M 0 24 Q 20 20 38 14 T 68 18 T 96 6" />
+            <SparkLine
+              color="#10b981"
+              id="spGreen"
+              path={buildSparkPath(
+                sortedMatrix.map((d) => (d.total ? Math.round((d.low / d.total) * 100) : 0)),
+                "M 0 14 L 96 14"
+              )}
+            />
           </div>
         </button>
 
@@ -436,7 +468,14 @@ export default function DashboardPage() {
                 {highPct}% of all children
               </div>
             </div>
-            <SparkLine color="#e11d48" id="spRed" path="M 0 20 Q 22 10 42 18 T 70 11 T 96 22" />
+            <SparkLine
+              color="#e11d48"
+              id="spRed"
+              path={buildSparkPath(
+                obsHighVals.length >= 2 ? obsHighVals : fcHighVals.length >= 2 ? fcHighVals : distHighs,
+                "M 0 20 L 96 20"
+              )}
+            />
           </div>
         </button>
 
@@ -457,7 +496,14 @@ export default function DashboardPage() {
                 {unvacPct}% not fully vaccinated
               </div>
             </div>
-            <SparkLine color="#7c3aed" id="spViolet" path="M 0 22 Q 20 14 44 20 T 72 12 T 96 15" />
+            <SparkLine
+              color="#7c3aed"
+              id="spViolet"
+              path={buildSparkPath(
+                sortedMatrix.map((d) => d.medium),
+                "M 0 18 L 96 18"
+              )}
+            />
           </div>
         </button>
       </div>
@@ -624,7 +670,7 @@ export default function DashboardPage() {
                     <Bar
                       dataKey="mediumPct"
                       name="Medium Risk %"
-                      fill="#2563eb"
+                      fill="#f59e0b"
                       stackId="riskPct"
                       radius={[0, 6, 6, 0]}
                     />
@@ -646,13 +692,13 @@ export default function DashboardPage() {
               {distChartMode === "pct" ? "High Risk %" : "Urgent"}
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-blue-600" />
-              {distChartMode === "pct" ? "Medium Risk %" : "Healthy"}
+              <span className="w-2.5 h-2.5 rounded-sm bg-amber-500" />
+              {distChartMode === "pct" ? "Medium Risk %" : "Watch"}
             </span>
             {distChartMode === "count" && (
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-amber-500" />
-                Watch
+                <span className="w-2.5 h-2.5 rounded-sm bg-blue-600" />
+                Healthy
               </span>
             )}
           </div>
@@ -684,7 +730,7 @@ export default function DashboardPage() {
                   <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                     <div
                       className="h-full rounded-full bg-blue-600 group-hover:bg-blue-500 transition-all duration-500"
-                      style={{ width: `${Math.min(100, Math.max(value > 0 ? 4 : 0, value * 4))}%` }}
+                      style={{ width: `${Math.min(100, Math.max(value > 0 ? 2 : 0, value))}%` }}
                     />
                   </div>
                 </button>
@@ -769,7 +815,7 @@ export default function DashboardPage() {
             <div className="surface-card p-4 sm:col-span-5 flex flex-col">
               <div className="flex items-center justify-between gap-1 mb-2.5">
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                  All 10 Districts
+                  {sortedMatrix.length === 1 ? sortedMatrix[0].district : `All ${sortedMatrix.length} Districts`}
                 </h2>
                 <button
                   type="button"
@@ -799,9 +845,9 @@ export default function DashboardPage() {
                         <span className="font-semibold text-slate-900 dark:text-white">
                           {matrixSort === "pct" ? `${distHighPct}%` : d.high}
                         </span>
-                        {idx === 0 && (
+                        {idx === 0 && d.high > 0 && (
                           <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-500/20 text-rose-600 dark:text-rose-300">
-                            High
+                            Top
                           </span>
                         )}
                       </span>

@@ -683,13 +683,22 @@ export async function fetchChildVisits(childId: string): Promise<GrowthVisitReco
 }
 
 export async function fetchMonthlyRiskSeries(
-  district = "All"
+  district = "All",
+  ageBand = "All"
 ): Promise<{ month: string; high_count: number; medium_count: number; low_count: number }[]> {
   try {
     const supabase = createClient();
     const { data, error } = await supabase.rpc("get_monthly_risk_series", {
       p_district: district === "All" ? null : district,
+      p_age_band: ageBand === "All" ? null : ageBand,
     });
+    if (error && ageBand === "All") {
+      // Compatibility fallback if 2-arg RPC is not yet deployed
+      const retry = await supabase.rpc("get_monthly_risk_series", {
+        p_district: district === "All" ? null : district,
+      });
+      if (!retry.error && Array.isArray(retry.data)) return retry.data;
+    }
     if (error || !Array.isArray(data)) return [];
     return data;
   } catch {

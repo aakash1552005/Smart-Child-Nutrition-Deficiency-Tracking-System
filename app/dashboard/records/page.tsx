@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Search, Download, RefreshCw, Eye, X } from "lucide-react";
-import { DEFICIENCIES } from "@/lib/constants";
+import { DEFICIENCIES, escapeCsvCell } from "@/lib/constants";
 import { fetchChildRecords, logAudit } from "@/lib/supabase-data";
 import { useDashboardContext } from "@/components/dashboard/DashboardContext";
 import { ErrorBanner } from "@/components/dashboard/Skeletons";
@@ -154,7 +154,9 @@ function RecordsContent() {
 
   function exportCSV() {
     if (!records.length) return;
-    const rows = records.map((r: any) => DISPLAY_COLS.map((c) => r[c] ?? "").join(","));
+    const rows = records.map((r: any) =>
+      DISPLAY_COLS.map((c) => escapeCsvCell(r[c])).join(",")
+    );
     const blob = new Blob([[DISPLAY_COLS.join(","), ...rows].join("\n")], {
       type: "text/csv",
     });

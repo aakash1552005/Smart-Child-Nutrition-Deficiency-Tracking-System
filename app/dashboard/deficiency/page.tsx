@@ -208,7 +208,7 @@ export default function DeficiencyPage() {
             <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden mb-1.5">
               <div
                 className="h-full rounded-full"
-                style={{ width: `${Math.min(100, d.pct * 3)}%`, background: d.color }}
+                style={{ width: `${Math.max(d.pct > 0 ? 2 : 0, Math.min(100, d.pct))}%`, background: d.color }}
               />
             </div>
             <div className="text-[11px] text-slate-400 tabular-nums">{d.pct}% prevalence</div>

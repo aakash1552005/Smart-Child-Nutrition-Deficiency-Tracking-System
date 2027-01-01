@@ -64,8 +64,8 @@ export default function ForecastPage() {
   });
 
   const { data: monthlySeries = [] } = useQuery({
-    queryKey: ["monthly-risk-series", effectiveDist],
-    queryFn: () => fetchMonthlyRiskSeries(effectiveDist),
+    queryKey: ["monthly-risk-series", effectiveDist, ageBand],
+    queryFn: () => fetchMonthlyRiskSeries(effectiveDist, ageBand),
     staleTime: 5 * 60 * 1000,
   });
 
