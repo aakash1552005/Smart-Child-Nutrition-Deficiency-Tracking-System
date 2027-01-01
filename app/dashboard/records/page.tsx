@@ -368,7 +368,7 @@ function RecordsContent() {
           <table className="w-full text-left border-collapse text-xs">
             <thead className="sticky top-0 bg-slate-950 z-10 border-b border-slate-800 text-[10px] uppercase tracking-wider text-slate-500">
               <tr>
-                <th className="py-3 px-3 sticky left-0 bg-slate-950">360°</th>
+                <th className="py-3 px-3 sticky left-0 z-20 bg-slate-950">360°</th>
                 {DISPLAY_COLS.map((c) => (
                   <th key={c} className="py-3 px-3 whitespace-nowrap">
                     {COL_LABELS[c] ?? c}
@@ -396,7 +396,7 @@ function RecordsContent() {
                     onClick={() => openChildDrawer(rec)}
                     className="table-row-hover border-b border-slate-800/40 cursor-pointer"
                   >
-                    <td className="py-2.5 px-3 sticky left-0 bg-[#111a2e]/95">
+                    <td className="py-2.5 px-3 sticky left-0 z-10 bg-white dark:bg-[#111a2e]">
                       <Eye className="w-3.5 h-3.5 text-teal-400" />
                     </td>
                     {DISPLAY_COLS.map((col) => (

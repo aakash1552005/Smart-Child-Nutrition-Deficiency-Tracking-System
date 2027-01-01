@@ -7,14 +7,14 @@ import { useDashboardContext } from "@/components/dashboard/DashboardContext";
 import { fetchChildRecords } from "@/lib/supabase-data";
 
 const QUICK_ROUTES = [
-  { label: "Executive Overview", href: "/dashboard" },
-  { label: "Child Health Records", href: "/dashboard/records" },
-  { label: "ML Risk & WHO Assessment", href: "/dashboard/risk" },
-  { label: "Deficiency Detection Matrix", href: "/dashboard/deficiency" },
-  { label: "Welfare Schemes & Outreach", href: "/dashboard/schemes" },
-  { label: "AI Insights & XAI Telemetry", href: "/dashboard/insights" },
-  { label: "6-Month Forecast & Simulator", href: "/dashboard/forecast" },
-  { label: "Admin Panel & Audit Logs", href: "/dashboard/admin" },
+  { label: "Overview", href: "/dashboard" },
+  { label: "All Children", href: "/dashboard/records" },
+  { label: "Check Child Health", href: "/dashboard/risk" },
+  { label: "Deficiencies", href: "/dashboard/deficiency" },
+  { label: "Govt. Schemes", href: "/dashboard/schemes" },
+  { label: "AI Summary", href: "/dashboard/insights" },
+  { label: "6-Month Outlook", href: "/dashboard/forecast" },
+  { label: "Admin & Settings", href: "/dashboard/admin" },
 ];
 
 export function CommandPalette() {

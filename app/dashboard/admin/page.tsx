@@ -1433,12 +1433,20 @@ export default function AdminPage() {
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors"
-              style={{
-                background: active ? `${color}18` : "rgba(17,26,46,0.7)",
-                borderColor: active ? `${color}50` : "rgba(148,163,184,0.12)",
-                color: active ? color : "#94a3b8",
-              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors ${
+                active
+                  ? ""
+                  : "bg-white dark:bg-slate-900/70 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
+              }`}
+              style={
+                active
+                  ? {
+                      background: `${color}18`,
+                      borderColor: `${color}50`,
+                      color,
+                    }
+                  : undefined
+              }
             >
               <Icon size={14} />
               {label}

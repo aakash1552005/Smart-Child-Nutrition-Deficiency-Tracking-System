@@ -70,11 +70,17 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      await admin.auth.admin.updateUserById(invited.user.id, {
+      const { error: metaErr } = await admin.auth.admin.updateUserById(invited.user.id, {
         app_metadata: { role, district },
       });
+      if (metaErr) {
+        return Response.json(
+          { error: `User created but role metadata failed: ${metaErr.message}` },
+          { status: 500, headers: corsHeaders }
+        );
+      }
 
-      await admin.from("profiles").upsert(
+      const { error: profileErr } = await admin.from("profiles").upsert(
         [
           {
             id: invited.user.id,
@@ -87,8 +93,14 @@ Deno.serve(async (req: Request) => {
         ],
         { onConflict: "id" }
       );
+      if (profileErr) {
+        return Response.json(
+          { error: `Profile sync failed: ${profileErr.message}` },
+          { status: 500, headers: corsHeaders }
+        );
+      }
 
-      await admin.from("audit_logs").insert([
+      const { error: auditErr } = await admin.from("audit_logs").insert([
         {
           actor_user_id: caller.id,
           actor_email: caller.email ?? "state_admin",
@@ -97,6 +109,12 @@ Deno.serve(async (req: Request) => {
           target_id: invited.user.id,
         },
       ]);
+      if (auditErr) {
+        return Response.json(
+          { error: `Invite succeeded but audit log failed: ${auditErr.message}` },
+          { status: 500, headers: corsHeaders }
+        );
+      }
 
       return Response.json({ ok: true, user_id: invited.user.id }, { headers: corsHeaders });
     }

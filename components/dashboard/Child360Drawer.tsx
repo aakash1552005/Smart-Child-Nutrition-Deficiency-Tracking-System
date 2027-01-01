@@ -454,10 +454,11 @@ export function Child360Drawer() {
               <YAxis domain={[-4, 2]} tick={{ fontSize: 10 }} />
               <Tooltip
                 contentStyle={{
-                  background: "#0b1220",
-                  border: "1px solid #334155",
+                  background: "var(--card-bg, #ffffff)",
+                  border: "1px solid var(--card-border, #e2e8f0)",
                   borderRadius: 10,
                   fontSize: 11,
+                  color: "#0f172a",
                 }}
               />
               <ReferenceLine y={-2} stroke="#f59e0b" strokeDasharray="3 3" />
@@ -472,7 +473,7 @@ export function Child360Drawer() {
             <div className="text-[11px] font-semibold text-slate-300">
               Log Follow-Up Visit (Offline-Capable)
             </div>
-            <div className="grid grid-cols-5 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               <div>
                 <label htmlFor="visit-age" className="block text-[10px] text-slate-400 mb-0.5">
                   Age (m)
