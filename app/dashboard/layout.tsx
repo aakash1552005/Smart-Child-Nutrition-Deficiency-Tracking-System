@@ -31,6 +31,7 @@ import { createClient } from "@/lib/supabase";
 import { checkHealth } from "@/lib/ml-api";
 import { AGE_COHORTS } from "@/lib/constants";
 import {
+  clearOfflineQueue,
   getOfflineQueueCount,
   OFFLINE_QUEUE_EVENT,
 } from "@/lib/offline-queue";
@@ -204,6 +205,12 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   async function signOut() {
     const supabase = createClient();
     await supabase.auth.signOut().catch(() => {});
+    queryClient.clear();
+    await clearOfflineQueue().catch(() => {});
+    if (typeof caches !== "undefined") {
+      const keys = await caches.keys().catch(() => [] as string[]);
+      await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+    }
     router.push("/auth");
   }
 

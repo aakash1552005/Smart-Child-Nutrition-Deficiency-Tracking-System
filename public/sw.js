@@ -1,8 +1,8 @@
 // Lightweight CNIT Field PWA Service Worker
-// Caches static navigation shell safely; bypasses Supabase & ML API network mutations.
+// Caches static assets only; never caches authenticated /dashboard HTML to prevent cross-user bleed.
 
-const CACHE_NAME = "cnit-portal-shell-v1";
-const SHELL_ROUTES = ["/", "/auth", "/dashboard", "/dashboard/records", "/dashboard/risk", "/icon.svg"];
+const CACHE_NAME = "cnit-portal-shell-v2";
+const SHELL_ROUTES = ["/auth", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -31,18 +31,22 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/_next/data")) return;
 
-  // Network-first for HTML navigations so fresh auth/SSR state is always preferred
+  // Never cache authenticated dashboard HTML navigations
   if (req.mode === "navigate") {
+    if (url.pathname.startsWith("/dashboard")) {
+      event.respondWith(fetch(req));
+      return;
+    }
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && url.pathname === "/auth") {
             const copy = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
           }
           return res;
         })
-        .catch(() => caches.match(req).then((cached) => cached || caches.match("/dashboard")))
+        .catch(() => caches.match(req).then((cached) => cached || caches.match("/auth")))
     );
     return;
   }

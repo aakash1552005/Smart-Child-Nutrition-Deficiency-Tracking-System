@@ -906,16 +906,26 @@ function AddChildTab() {
     setErrMsg("");
     setStatus("saving");
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      const queueId = await enqueueOfflineCapture({
-        kind: "add_child",
-        payload: capturePayload,
-      });
-      setLastSaved({
-        id: queueId,
-        risk: "Queued Offline",
-        alertNote: " · Saved in IndexedDB (auto-syncs when 4G returns)",
-      });
-      setStatus("done");
+      try {
+        const offlineChildId = `KA${Math.floor(10000 + Math.random() * 89999)}`;
+        const queueId = await enqueueOfflineCapture({
+          kind: "add_child",
+          payload: { ...capturePayload, child_id: offlineChildId },
+        });
+        setLastSaved({
+          id: `${offlineChildId} (${queueId})`,
+          risk: "Queued Offline",
+          alertNote: " · Saved in IndexedDB (auto-syncs when 4G returns)",
+        });
+        setStatus("done");
+      } catch (queueErr) {
+        setErrMsg(
+          queueErr instanceof Error
+            ? queueErr.message
+            : "Could not save offline capture to browser storage."
+        );
+        setStatus("idle");
+      }
       return;
     }
 

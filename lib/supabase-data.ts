@@ -9,6 +9,7 @@ import { predictFull } from "@/lib/ml-api";
 import {
   listOfflineCaptures,
   removeOfflineCapture,
+  updateOfflineCapture,
   type OfflineChildPayload,
   type OfflineVisitPayload,
 } from "@/lib/offline-queue";
@@ -720,6 +721,7 @@ export async function registerChildRecord(payload: OfflineChildPayload): Promise
         ? "Medium Risk"
         : "Low Risk";
 
+  let mlScored = false;
   try {
     const ml = await predictFull({
       age_months: payload.age_months,
@@ -750,11 +752,27 @@ export async function registerChildRecord(payload: OfflineChildPayload): Promise
     haz = ml.z_scores?.haz ?? 0;
     whz = ml.z_scores?.whz ?? 0;
     riskLabel = `${ml.risk.risk_level} Risk`;
+    mlScored = true;
   } catch {
-    // Graceful heuristic fallback if ML API is sleeping
+    // Graceful heuristic fallback if ML API is sleeping — preserve user-entered flags
   }
 
   const child_id = payload.child_id || `KA${Math.floor(10000 + Math.random() * 89999)}`;
+  if (payload.child_id) {
+    const { data: existing } = await supabase
+      .from("child_records")
+      .select("child_id, risk_label")
+      .eq("child_id", payload.child_id)
+      .maybeSingle();
+    if (existing) {
+      return {
+        child_id: existing.child_id,
+        risk_label: existing.risk_label || riskLabel,
+        alertNote: "",
+      };
+    }
+  }
+
   const row: Record<string, unknown> = {
     child_id,
     age_months: payload.age_months,
@@ -782,13 +800,14 @@ export async function registerChildRecord(payload: OfflineChildPayload): Promise
         : 0,
     protein_deficiency: payload.protein_deficiency,
     zinc_deficiency: payload.zinc_deficiency,
-    underweight: payload.underweight || (waz < -2 ? 1 : 0),
+    underweight: payload.underweight || (mlScored && waz < -2 ? 1 : 0),
     wasting:
       payload.wasting ||
-      (whz < -2 || (payload.muac_cm !== null && payload.muac_cm !== undefined && payload.muac_cm < 12.5)
+      (mlScored && whz < -2) ||
+      (payload.muac_cm !== null && payload.muac_cm !== undefined && payload.muac_cm < 12.5)
         ? 1
-        : 0),
-    stunting: payload.stunting || (haz < -2 ? 1 : 0),
+        : 0,
+    stunting: payload.stunting || (mlScored && haz < -2 ? 1 : 0),
     family_income: payload.family_income,
     mother_education: payload.mother_education,
     household_size: payload.household_size,
@@ -871,6 +890,7 @@ export async function recordGrowthVisit(payload: OfflineVisitPayload): Promise<{
   let waz = 0;
   let haz = 0;
   let whz = 0;
+  let mlScored = false;
   let riskLabel =
     payload.muac_cm !== null && payload.muac_cm !== undefined && payload.muac_cm < 11.5
       ? "High Risk"
@@ -894,8 +914,9 @@ export async function recordGrowthVisit(payload: OfflineVisitPayload): Promise<{
     haz = ml.z_scores?.haz ?? 0;
     whz = ml.z_scores?.whz ?? 0;
     riskLabel = `${ml.risk.risk_level} Risk`;
+    mlScored = true;
   } catch {
-    // Fallback gracefully
+    // Preserve existing child_records Z-scores & flags when ML API is offline
   }
 
   const {
@@ -911,9 +932,9 @@ export async function recordGrowthVisit(payload: OfflineVisitPayload): Promise<{
       height_cm: payload.height_cm,
       muac_cm: payload.muac_cm ?? null,
       hemoglobin_g_dl: payload.hemoglobin_g_dl ?? null,
-      haz,
-      waz,
-      whz,
+      haz: mlScored ? haz : null,
+      waz: mlScored ? waz : null,
+      whz: mlScored ? whz : null,
       risk_label: riskLabel,
       notes: payload.notes?.trim() || "Follow-up growth monitoring visit",
       recorded_by: user?.email ?? null,
@@ -926,21 +947,37 @@ export async function recordGrowthVisit(payload: OfflineVisitPayload): Promise<{
     weight_kg: payload.weight_kg,
     height_cm: payload.height_cm,
     bmi: +(payload.weight_kg / (payload.height_cm / 100) ** 2).toFixed(1),
-    haz,
-    waz,
-    whz,
-    risk_label: riskLabel,
-    wasting: whz < -2 || (payload.muac_cm !== null && payload.muac_cm !== undefined && payload.muac_cm < 12.5) ? 1 : 0,
-    stunting: haz < -2 ? 1 : 0,
-    underweight: waz < -2 ? 1 : 0,
   };
+  if (mlScored) {
+    snapPatch.haz = haz;
+    snapPatch.waz = waz;
+    snapPatch.whz = whz;
+    snapPatch.risk_label = riskLabel;
+    snapPatch.wasting =
+      whz < -2 || (payload.muac_cm !== null && payload.muac_cm !== undefined && payload.muac_cm < 12.5)
+        ? 1
+        : 0;
+    snapPatch.stunting = haz < -2 ? 1 : 0;
+    snapPatch.underweight = waz < -2 ? 1 : 0;
+  } else {
+    // Only escalate wasting/risk when MUAC confirms SAM/MAM; never wipe existing flags to 0
+    if (payload.muac_cm !== null && payload.muac_cm !== undefined && payload.muac_cm < 12.5) {
+      snapPatch.wasting = 1;
+      if (payload.muac_cm < 11.5) snapPatch.risk_label = "High Risk";
+    }
+  }
   if (payload.muac_cm !== undefined && payload.muac_cm !== null) snapPatch.muac_cm = payload.muac_cm;
   if (payload.hemoglobin_g_dl !== undefined && payload.hemoglobin_g_dl !== null) {
     snapPatch.hemoglobin_g_dl = payload.hemoglobin_g_dl;
     snapPatch.lab_confirmed = true;
+    if (payload.hemoglobin_g_dl < 11.0) snapPatch.iron_deficiency = 1;
   }
 
-  await supabase.from("child_records").update(snapPatch).eq("child_id", payload.child_id);
+  const { error: snapErr } = await supabase
+    .from("child_records")
+    .update(snapPatch)
+    .eq("child_id", payload.child_id);
+  if (snapErr) throw snapErr;
   await logAudit(
     "Growth Visit",
     `Follow-up recorded for ${payload.child_id} (${riskLabel}${payload.muac_cm ? `, MUAC ${payload.muac_cm}cm` : ""})`,
@@ -962,11 +999,17 @@ export async function recordGrowthVisit(payload: OfflineVisitPayload): Promise<{
   return { risk_label: riskLabel, haz, waz, whz };
 }
 
-export async function syncOfflineCaptures(): Promise<{ synced: number; failed: number }> {
+let activeSyncPromise: Promise<{ synced: number; failed: number }> | null = null;
+
+async function runOfflineSync(): Promise<{ synced: number; failed: number }> {
   const pending = await listOfflineCaptures();
   let synced = 0;
   let failed = 0;
   for (const item of pending) {
+    if ((item.attempts ?? 0) >= 5) {
+      failed++;
+      continue;
+    }
     try {
       if (item.kind === "add_child") {
         await registerChildRecord(item.payload);
@@ -975,9 +1018,28 @@ export async function syncOfflineCaptures(): Promise<{ synced: number; failed: n
       }
       await removeOfflineCapture(item.id);
       synced++;
-    } catch {
+    } catch (err) {
+      await updateOfflineCapture({
+        ...item,
+        attempts: (item.attempts ?? 0) + 1,
+        lastError: err instanceof Error ? err.message : "Sync failed",
+      }).catch(() => {});
       failed++;
     }
   }
   return { synced, failed };
+}
+
+export async function syncOfflineCaptures(): Promise<{ synced: number; failed: number }> {
+  if (activeSyncPromise) return activeSyncPromise;
+  const run = async () => {
+    if (typeof navigator !== "undefined" && navigator.locks?.request) {
+      return navigator.locks.request("cnit-offline-sync", () => runOfflineSync());
+    }
+    return runOfflineSync();
+  };
+  activeSyncPromise = run().finally(() => {
+    activeSyncPromise = null;
+  });
+  return activeSyncPromise;
 }

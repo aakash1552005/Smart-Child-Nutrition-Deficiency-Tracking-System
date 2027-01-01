@@ -48,12 +48,16 @@ export type OfflineQueueItem =
       id: string;
       kind: "add_child";
       createdAt: string;
+      attempts?: number;
+      lastError?: string;
       payload: OfflineChildPayload;
     }
   | {
       id: string;
       kind: "growth_visit";
       createdAt: string;
+      attempts?: number;
+      lastError?: string;
       payload: OfflineVisitPayload;
     };
 
@@ -117,29 +121,61 @@ export async function enqueueOfflineCapture(
   const fullItem: OfflineQueueItem = {
     ...item,
     id,
+    attempts: 0,
     createdAt: new Date().toISOString(),
   } as OfflineQueueItem;
 
   const db = await openQueueDB();
-  if (!db) return id;
-  await new Promise<void>((resolve) => {
+  if (!db) {
+    throw new Error("Offline storage (IndexedDB) is unavailable in this browser mode.");
+  }
+  await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, "readwrite");
     tx.objectStore(STORE_NAME).put(fullItem);
     tx.oncomplete = () => resolve();
-    tx.onerror = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Failed to write offline capture."));
+    tx.onabort = () => reject(tx.error ?? new Error("Offline storage transaction aborted."));
   });
   notifyQueueChange();
   return id;
 }
 
+export async function updateOfflineCapture(item: OfflineQueueItem): Promise<void> {
+  const db = await openQueueDB();
+  if (!db) return;
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).put(item);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Failed to update offline capture."));
+  });
+  notifyQueueChange();
+}
+
 export async function removeOfflineCapture(id: string): Promise<void> {
   const db = await openQueueDB();
   if (!db) return;
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, "readwrite");
     tx.objectStore(STORE_NAME).delete(id);
     tx.oncomplete = () => resolve();
-    tx.onerror = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Failed to remove offline capture."));
+  });
+  notifyQueueChange();
+}
+
+export async function clearOfflineQueue(): Promise<void> {
+  const db = await openQueueDB();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      tx.objectStore(STORE_NAME).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
   });
   notifyQueueChange();
 }

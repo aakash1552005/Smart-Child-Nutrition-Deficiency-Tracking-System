@@ -256,9 +256,18 @@ export function Child360Drawer() {
 
     setBusyKey("visit");
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      await enqueueOfflineCapture({ kind: "growth_visit", payload: visitPayload });
-      setToast("Device offline — visit queued in IndexedDB & will auto-sync.");
-      setBusyKey(null);
+      try {
+        await enqueueOfflineCapture({ kind: "growth_visit", payload: visitPayload });
+        setToast("Device offline — visit queued in IndexedDB & will auto-sync.");
+      } catch (queueErr) {
+        setToast(
+          queueErr instanceof Error
+            ? queueErr.message
+            : "Offline storage unavailable — follow-up could not be saved."
+        );
+      } finally {
+        setBusyKey(null);
+      }
       return;
     }
 
@@ -284,8 +293,16 @@ export function Child360Drawer() {
         queryClient.invalidateQueries({ queryKey: ["records"] }),
       ]);
     } catch {
-      await enqueueOfflineCapture({ kind: "growth_visit", payload: visitPayload });
-      setToast("Network/migration unavailable — follow-up queued locally in IndexedDB.");
+      try {
+        await enqueueOfflineCapture({ kind: "growth_visit", payload: visitPayload });
+        setToast("Network/migration unavailable — follow-up queued locally in IndexedDB.");
+      } catch (queueErr) {
+        setToast(
+          queueErr instanceof Error
+            ? queueErr.message
+            : "Save failed and offline storage is unavailable."
+        );
+      }
     } finally {
       setBusyKey(null);
     }
