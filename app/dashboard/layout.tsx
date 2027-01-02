@@ -271,7 +271,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
 
-        <nav className="flex-1 px-3 py-4 overflow-y-auto space-y-5">
+        <nav className="flex-1 px-3 py-2.5 overflow-y-auto space-y-3">
           {isRail && (
             <div className="flex justify-center mb-1">
               <button
@@ -289,13 +289,13 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             <div key={group.title}>
               {!isRail && (
                 <div
-                  className="text-[10px] font-semibold uppercase tracking-[0.14em] px-3 mb-2"
+                  className="text-[10px] font-semibold uppercase tracking-[0.14em] px-3 mb-1"
                   style={{ color: "var(--text-muted)" }}
                 >
                   {group.title}
                 </div>
               )}
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {group.items.map(({ href, icon: Icon, label }) => {
                   const active =
                     pathname === href ||
@@ -307,7 +307,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                       title={isRail ? label : undefined}
                       onClick={() => setOpen(false)}
                       className={`nav-item flex items-center rounded-xl text-[13px] ${
-                        isRail ? "justify-center p-2.5" : "gap-3 px-3 py-2.5"
+                        isRail ? "justify-center p-2" : "gap-3 px-3 py-1.5"
                       } ${active ? "active" : ""}`}
                     >
                       <Icon
@@ -326,11 +326,11 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div
-          className="px-3 py-3 border-t space-y-2.5 shrink-0"
+          className="px-3 py-2.5 border-t space-y-2 shrink-0"
           style={{ borderColor: "var(--border-subtle)" }}
         >
           {!isRail && (
-            <div className="rounded-xl px-3.5 py-3 bg-[#FAF6EE] dark:bg-[#241C17] border border-[#E4DACB] dark:border-[#C89B62]/20">
+            <div className="rounded-xl px-3.5 py-2 bg-[#FAF6EE] dark:bg-[#241C17] border border-[#E4DACB] dark:border-[#C89B62]/20">
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#75675C] dark:text-[#A69584]">
                 <span className="w-2 h-2 rounded-full bg-[#226048] dark:bg-[#52A480]" />
                 Healthy Cohort

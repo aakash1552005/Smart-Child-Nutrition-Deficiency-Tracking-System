@@ -166,7 +166,7 @@ export default function DashboardPage() {
       const rateB = b.total ? (b.high + b.medium) / b.total : 0;
       return rateB - rateA || b.high - a.high;
     }
-    return b.high - a.high || b.medium - a.medium;
+    return b.high + b.medium - (a.high + a.medium) || b.high - a.high;
   });
 
   const maxDistCount = Math.max(1, ...sortedMatrix.map((d) => d.high + d.medium));

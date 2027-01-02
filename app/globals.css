@@ -308,14 +308,17 @@ html:not(.dark) .cnit-shell .border-blue-500\/30 {
 }
 html:not(.dark) .cnit-shell .text-emerald-200,
 html:not(.dark) .cnit-shell .text-emerald-300,
+html:not(.dark) .cnit-shell .text-emerald-400,
 html:not(.dark) .cnit-shell .text-emerald-700 {
   color: #226048;
 }
 html:not(.dark) .cnit-shell .text-amber-200,
-html:not(.dark) .cnit-shell .text-amber-300 {
+html:not(.dark) .cnit-shell .text-amber-300,
+html:not(.dark) .cnit-shell .text-amber-400 {
   color: #845e2c;
 }
 html:not(.dark) .cnit-shell .text-red-200,
+html:not(.dark) .cnit-shell .text-red-300,
 html:not(.dark) .cnit-shell .text-red-400,
 html:not(.dark) .cnit-shell .text-rose-600,
 html:not(.dark) .cnit-shell .text-rose-700 {

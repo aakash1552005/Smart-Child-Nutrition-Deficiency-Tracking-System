@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  AreaChart,
+  ComposedChart,
   Area,
   Line,
+  CartesianGrid,
   XAxis,
   YAxis,
   Tooltip,
@@ -32,13 +33,18 @@ const PAGE_SIZE = 50;
 const ChartTooltip = ({ active, payload, label }: any) => {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-xl bg-slate-950/95 border border-slate-700/80 px-3.5 py-2.5 text-xs shadow-xl">
-      <div className="font-semibold text-white mb-1">{label}</div>
+    <div className="rounded-xl bg-[#231812] border border-[#3B2A20] px-3.5 py-2.5 text-xs shadow-xl preserve-white">
+      <div className="font-semibold text-[#FBF8F3] mb-1">{label}</div>
       {payload.map((p: any) => (
         <div key={p.name} className="flex items-center gap-2 tabular-nums">
-          <span className="w-2 h-2 rounded-full" style={{ background: p.color }} />
-          <span className="text-slate-400">{p.name}:</span>
-          <span className="text-white font-semibold">{p.value}</span>
+          <span
+            className="w-2 h-2 rounded-full shrink-0"
+            style={{ background: p.color && p.color !== "none" ? p.color : "#C89B62" }}
+          />
+          <span className="text-[#D9CCBD]">{p.name}:</span>
+          <span className="text-[#FBF8F3] font-semibold">
+            {Array.isArray(p.value) ? `${p.value[0]}–${p.value[1]}` : p.value}
+          </span>
         </div>
       ))}
     </div>
@@ -183,7 +189,7 @@ export default function ForecastPage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="surface-card p-5">
           <div className="text-[11px] text-slate-400 uppercase font-semibold">Current High Risk</div>
-          <div className="text-3xl font-extrabold text-red-400 tabular-nums mt-1">
+          <div className="text-3xl font-extrabold text-[#A8432E] dark:text-[#D97762] tabular-nums mt-1">
             {currentHigh.toLocaleString()}
           </div>
           <div className="text-xs text-slate-500 mt-1">Live anchor in active cohort</div>
@@ -192,7 +198,7 @@ export default function ForecastPage() {
           <div className="text-[11px] text-slate-400 uppercase font-semibold">
             Month 6 Baseline vs Intervention
           </div>
-          <div className="text-3xl font-extrabold text-amber-400 tabular-nums mt-1">
+          <div className="text-3xl font-extrabold text-[#845E2C] dark:text-[#C89B62] tabular-nums mt-1">
             {baselineSeries[5]?.high_predicted ?? "—"} → {simulatedSeries[5]?.high_predicted ?? "—"}
           </div>
           <div className="text-xs text-slate-500 mt-1">
@@ -203,7 +209,7 @@ export default function ForecastPage() {
           <div className="text-[11px] text-slate-400 uppercase font-semibold">
             Estimated Cases Averted
           </div>
-          <div className="text-3xl font-extrabold text-emerald-400 tabular-nums mt-1">
+          <div className="text-3xl font-extrabold text-[#226048] dark:text-[#52A480] tabular-nums mt-1">
             {simRes ? `${simRes.high_risk_avoided + simRes.medium_risk_avoided}` : "—"}
           </div>
           <div className="text-xs text-slate-500 mt-1 tabular-nums">
@@ -279,16 +285,16 @@ export default function ForecastPage() {
               </h3>
               <p className="text-xs text-slate-400">Shaded upper/lower band represents forecast uncertainty</p>
             </div>
-            <div className="flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[11px]">
+            <div className="flex rounded-full border border-[#DFD2C0] dark:border-[#C89B62]/25 bg-[#FAF6EE] dark:bg-[#1B1512] p-0.5 text-[11px]">
               {(["high", "medium"] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
                   onClick={() => setChartMetric(m)}
-                  className={`px-2.5 py-1 rounded-md font-medium capitalize ${
+                  className={`px-3 py-1 rounded-full font-medium capitalize transition-colors ${
                     chartMetric === m
-                      ? "bg-teal-500/20 text-teal-300"
-                      : "text-slate-400 hover:text-slate-200"
+                      ? "bg-[#231812] text-[#FBF8F3] dark:bg-[#C89B62] dark:text-[#16110E] preserve-white"
+                      : "text-[#6E6055] hover:text-[#231812] dark:text-[#B5A594] dark:hover:text-[#F7F1E7]"
                   }`}
                 >
                   {m} Risk
@@ -297,20 +303,23 @@ export default function ForecastPage() {
             </div>
           </div>
           {mergedChart.length > 0 ? (
-            <ResponsiveContainer width="100%" height={240}>
-              <AreaChart data={mergedChart}>
+            <ResponsiveContainer width="100%" height={245}>
+              <ComposedChart data={mergedChart} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E4DACB" strokeOpacity={0.55} vertical={false} />
                 <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip content={<ChartTooltip />} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Legend wrapperStyle={{ fontSize: 11, paddingTop: 6 }} />
                 {chartMetric === "high" ? (
                   <>
                     <Area
                       type="monotone"
                       dataKey="high_range"
                       name="80% Uncertainty Band"
+                      legendType="rect"
                       stroke="none"
-                      fill="#A67B4425"
+                      fill="#A67B44"
+                      fillOpacity={0.18}
                     />
                     <Line
                       type="monotone"
@@ -318,16 +327,16 @@ export default function ForecastPage() {
                       name="High Baseline"
                       stroke="#75675C"
                       strokeDasharray="5 4"
-                      strokeWidth={2}
-                      dot={false}
+                      strokeWidth={2.2}
+                      dot={{ r: 2.5, fill: "#75675C" }}
                     />
                     <Line
                       type="monotone"
                       dataKey="high_simulated"
                       name="High w/ Intervention"
                       stroke="#A67B44"
-                      strokeWidth={2.5}
-                      dot={{ r: 3.5, fill: "#A67B44" }}
+                      strokeWidth={2.8}
+                      dot={{ r: 3.5, fill: "#A67B44", stroke: "#FFFFFF", strokeWidth: 1.5 }}
                     />
                   </>
                 ) : (
@@ -336,8 +345,10 @@ export default function ForecastPage() {
                       type="monotone"
                       dataKey="medium_range"
                       name="80% Uncertainty Band"
+                      legendType="rect"
                       stroke="none"
-                      fill="#A67B4422"
+                      fill="#A67B44"
+                      fillOpacity={0.18}
                     />
                     <Line
                       type="monotone"
@@ -345,20 +356,20 @@ export default function ForecastPage() {
                       name="Medium Baseline"
                       stroke="#75675C"
                       strokeDasharray="5 4"
-                      strokeWidth={2}
-                      dot={false}
+                      strokeWidth={2.2}
+                      dot={{ r: 2.5, fill: "#75675C" }}
                     />
                     <Line
                       type="monotone"
                       dataKey="medium_simulated"
                       name="Medium w/ Intervention"
                       stroke="#A67B44"
-                      strokeWidth={2.5}
-                      dot={{ r: 3.5, fill: "#A67B44" }}
+                      strokeWidth={2.8}
+                      dot={{ r: 3.5, fill: "#A67B44", stroke: "#FFFFFF", strokeWidth: 1.5 }}
                     />
                   </>
                 )}
-              </AreaChart>
+              </ComposedChart>
             </ResponsiveContainer>
           ) : (
             <div className="h-56 flex items-center justify-center text-xs text-slate-500">
@@ -392,12 +403,12 @@ export default function ForecastPage() {
                   setTab(t);
                   setPage(0);
                 }}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border ${
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                   tab === t
                     ? t === "High"
-                      ? "bg-red-500/15 border-red-500/40 text-red-300"
-                      : "bg-amber-500/15 border-amber-500/40 text-amber-300"
-                    : "bg-slate-900 border-slate-800 text-slate-400"
+                      ? "bg-[#A8432E] border-[#A8432E] text-[#FBF8F3] dark:bg-[#D97762] dark:border-[#D97762] dark:text-[#16110E] preserve-white"
+                      : "bg-[#845E2C] border-[#845E2C] text-[#FBF8F3] dark:bg-[#C89B62] dark:border-[#C89B62] dark:text-[#16110E] preserve-white"
+                    : "bg-[#FAF6EE] dark:bg-[#1B1512] border-[#DFD2C0] dark:border-[#C89B62]/20 text-[#54463C] dark:text-[#B5A594]"
                 }`}
               >
                 {t} Risk ({t === "High" ? currentHigh : currentMed})

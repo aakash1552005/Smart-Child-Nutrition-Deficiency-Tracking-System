@@ -98,10 +98,10 @@ export function ImpactForecastChart({
 
   const chart = useMemo(() => {
     const width = 660;
-    const height = 278;
+    const height = 276;
     const padL = 42;
     const padR = 24;
-    const padT = 30;
+    const padT = 38;
     const padB = 34;
     const innerW = width - padL - padR;
     const innerH = height - padT - padB;
@@ -208,6 +208,24 @@ export function ImpactForecastChart({
         </div>
       </div>
 
+      {/* Clean Editorial Legend Row Above Chart (zero overlap with curves or tooltip) */}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] text-[#54463C] dark:text-[#D9CCBD]">
+        <span className="inline-flex items-center gap-2 font-medium text-[#231812] dark:text-[#F7F1E7]">
+          <span className="w-5 h-0.5 rounded-full bg-[#A67B44]" />
+          With POSHAN + Iron Intervention
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <span className="w-5 border-t-2 border-dashed border-[#75675C]" />
+          Status Quo Baseline
+        </span>
+        {showBand && (
+          <span className="inline-flex items-center gap-2 text-[#75675C] dark:text-[#B5A594]">
+            <span className="w-3.5 h-2.5 rounded-sm bg-[#B88940]/25 border border-[#B88940]/40" />
+            80% CI Band
+          </span>
+        )}
+      </div>
+
       {/* Smooth Bezier Spline Canvas */}
       <div className="relative">
         <svg
@@ -261,40 +279,7 @@ export function ImpactForecastChart({
             strokeLinecap="round"
           />
 
-          {/* Clean Inline Curve Labels (avoid clutter, match Concept 3) */}
-          {chart.coords.length > 3 && (
-            <>
-              <text
-                x={chart.coords[chart.coords.length - 1].x - 4}
-                y={Math.max(chart.padT + 10, chart.coords[chart.coords.length - 1].yBase - 10)}
-                textAnchor="end"
-                className="fill-[#75675C] dark:fill-[#B5A594] font-sans text-[10.5px] font-medium"
-              >
-                Status Quo Baseline
-              </text>
-              {showBand && (
-                <text
-                  x={chart.coords[Math.floor(chart.coords.length * 0.65)].x}
-                  y={chart.coords[Math.floor(chart.coords.length * 0.65)].ySim - 22}
-                  textAnchor="middle"
-                  className="fill-[#845E2C] dark:fill-[#C89B62] font-sans text-[10px] font-medium opacity-80"
-                >
-                  80% CI
-                </text>
-              )}
-              <text
-                x={chart.coords[Math.floor(chart.coords.length * 0.48)].x - 10}
-                y={Math.min(
-                  chart.height - chart.padB - 10,
-                  chart.coords[Math.floor(chart.coords.length * 0.48)].ySim + 24
-                )}
-                textAnchor="middle"
-                className="fill-[#845E2C] dark:fill-[#C89B62] font-sans text-[10.5px] font-medium"
-              >
-                With POSHAN + Iron Intervention
-              </text>
-            </>
-          )}
+          {/* Series labels rendered in the editorial header legend above */}
 
           {/* Hover Vertical Guide */}
           {activeCoord && (

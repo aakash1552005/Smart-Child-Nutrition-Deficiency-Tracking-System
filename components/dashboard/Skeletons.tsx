@@ -7,17 +7,17 @@ export function DashboardSkeleton() {
     <div className="p-6 space-y-5 animate-pulse">
       <div className="flex items-center justify-between">
         <div className="space-y-2">
-          <div className="h-7 w-56 rounded-lg bg-slate-800/80" />
-          <div className="h-4 w-80 rounded bg-slate-800/60" />
+          <div className="h-7 w-56 rounded-lg bg-[#E8DEC9] dark:bg-[#2D231D]" />
+          <div className="h-4 w-80 rounded bg-[#EFE8DB] dark:bg-[#261E19]" />
         </div>
-        <div className="h-8 w-36 rounded-full bg-slate-800/80" />
+        <div className="h-8 w-36 rounded-full bg-[#E8DEC9] dark:bg-[#2D231D]" />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {[1, 2, 3, 4].map((i) => (
           <div key={i} className="surface-card p-5 h-32">
-            <div className="h-3 w-24 rounded bg-slate-800 mb-4" />
-            <div className="h-8 w-20 rounded bg-slate-800/90 mb-2" />
-            <div className="h-3 w-32 rounded bg-slate-800/60" />
+            <div className="h-3 w-24 rounded bg-[#E8DEC9] dark:bg-[#2D231D] mb-4" />
+            <div className="h-8 w-20 rounded bg-[#E2D5BF] dark:bg-[#352A23] mb-2" />
+            <div className="h-3 w-32 rounded bg-[#EFE8DB] dark:bg-[#261E19]" />
           </div>
         ))}
       </div>
