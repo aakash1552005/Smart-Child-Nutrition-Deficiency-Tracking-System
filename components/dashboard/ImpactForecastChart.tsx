@@ -160,7 +160,9 @@ export function ImpactForecastChart({
   const tooltipText =
     chart.activeIdx === series.length - 1 && reachPct > 0
       ? `Peak Reduction · ${chart.reductionPct > 0 ? `-${chart.reductionPct}%` : "0%"} Urgent (${chart.activePt.simulated})`
-      : `${chart.activePt.month} · ${chart.activePt.simulated} Urgent (vs ${chart.activePt.baseline})`;
+      : chart.activePt.simulated === chart.activePt.baseline
+        ? `${chart.activePt.month} · ${chart.activePt.simulated} Urgent`
+        : `${chart.activePt.month} · ${chart.activePt.simulated} Urgent (vs ${chart.activePt.baseline})`;
 
   const boxW = Math.max(176, Math.round(tooltipText.length * 6.4 + 26));
   const tipX = activeCoord

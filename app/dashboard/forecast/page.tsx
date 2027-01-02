@@ -155,7 +155,7 @@ export default function ForecastPage() {
 
   if (overLoading) return <DashboardSkeleton />;
 
-  const baselineSeries = fcRes?.forecast ?? [];
+  const baselineSeries = simRes?.baseline ?? fcRes?.forecast ?? [];
   const simulatedSeries = simRes?.simulated ?? [];
 
   const mergedChart = baselineSeries.map((pt: any, i: number) => ({

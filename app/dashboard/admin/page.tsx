@@ -1335,7 +1335,7 @@ function SystemTab() {
               step={0.05}
               value={highRisk}
               onChange={(e) => setHighRisk(parseFloat(e.target.value))}
-              className="w-full accent-teal-500"
+              className="atelier-slider"
             />
           </div>
           <div>
@@ -1350,7 +1350,7 @@ function SystemTab() {
               step={0.05}
               value={medRisk}
               onChange={(e) => setMedRisk(parseFloat(e.target.value))}
-              className="w-full accent-teal-500"
+              className="atelier-slider"
             />
           </div>
           <div>

@@ -8,7 +8,6 @@ import { DEFICIENCIES, escapeCsvCell } from "@/lib/constants";
 import { fetchMonthlyRiskSeries, fetchOverviewMetrics } from "@/lib/supabase-data";
 import {
   computeLocalForecastPreview,
-  getForecast,
   simulateForecast,
 } from "@/lib/ml-api";
 import { useDashboardContext } from "@/components/dashboard/DashboardContext";
@@ -58,19 +57,15 @@ export default function DashboardPage() {
       obsHighSeries.length,
     ],
     queryFn: async () => {
-      if (obsHighSeries.length >= 3 || reachPct > 0) {
-        return simulateForecast({
-          current_high: currentHigh,
-          current_medium: currentMedium,
-          poshan_boost_pct: poshanBoost,
-          iron_boost_pct: ironBoost,
-          steps: 6,
-          observed_high_series: obsHighSeries.length >= 3 ? obsHighSeries : undefined,
-          observed_medium_series: obsMedSeries.length >= 3 ? obsMedSeries : undefined,
-        });
-      }
-      const baseOnly = await getForecast(currentHigh, currentMedium, 6);
-      return { baseline: baseOnly.forecast, simulated: baseOnly.forecast };
+      return simulateForecast({
+        current_high: currentHigh,
+        current_medium: currentMedium,
+        poshan_boost_pct: poshanBoost,
+        iron_boost_pct: ironBoost,
+        steps: 6,
+        observed_high_series: obsHighSeries.length >= 3 ? obsHighSeries : undefined,
+        observed_medium_series: obsMedSeries.length >= 3 ? obsMedSeries : undefined,
+      });
     },
     enabled: Boolean(summary),
     retry: 2,
@@ -97,20 +92,15 @@ export default function DashboardPage() {
     return base.map((pt: any, idx: number) => {
       const simPt = sim[idx] ?? pt;
       const simVal = Number(simPt.high_predicted ?? pt.high_predicted);
-      const margin = Math.max(
-        2,
-        Math.round(
-          (Number(pt.high_upper ?? pt.high_predicted) -
-            Number(pt.high_lower ?? pt.high_predicted)) /
-            2
-        )
-      );
+      const fallbackMargin = Math.max(2, Math.round(simVal * 0.06 * Math.sqrt(idx + 1)));
+      const lower = Number(simPt.high_lower ?? Math.max(0, simVal - fallbackMargin));
+      const upper = Number(simPt.high_upper ?? simVal + fallbackMargin);
       return {
         month: String(pt.month).split(" ")[0] ?? pt.month,
         baseline: Number(pt.high_predicted),
         simulated: simVal,
-        lower: Math.max(0, simVal - margin),
-        upper: simVal + margin,
+        lower: Math.max(0, lower),
+        upper: Math.max(simVal, upper),
       };
     });
   }, [fcSim, currentHigh, currentMedium, poshanBoost, ironBoost]);
@@ -346,8 +336,12 @@ export default function DashboardPage() {
                 const highShare = atRiskCount > 0 ? (d.high / atRiskCount) * 100 : 0;
                 const trackFillPct =
                   matrixSort === "pct"
-                    ? Math.max(8, (atRiskPct / maxDistPct) * 100)
-                    : Math.max(8, (atRiskCount / maxDistCount) * 100);
+                    ? atRiskCount > 0
+                      ? (atRiskPct / maxDistPct) * 100
+                      : 0
+                    : atRiskCount > 0
+                      ? (atRiskCount / maxDistCount) * 100
+                      : 0;
                 const isSelected = district === d.district;
 
                 return (
@@ -372,7 +366,7 @@ export default function DashboardPage() {
                       >
                         <div
                           className="h-full bg-[#231812] dark:bg-[#F7F1E7]"
-                          style={{ width: `${Math.max(12, highShare)}%` }}
+                          style={{ width: `${d.high > 0 ? Math.max(3, highShare) : 0}%` }}
                         />
                         <div
                           className="h-full bg-[#A8432E] dark:bg-[#D97762] flex-1"
