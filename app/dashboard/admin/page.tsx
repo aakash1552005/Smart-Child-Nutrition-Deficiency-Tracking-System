@@ -39,13 +39,13 @@ import { useDashboardContext } from "@/components/dashboard/DashboardContext";
 type Tab = "overview" | "sync" | "export" | "users" | "audit" | "add_child" | "system";
 
 const TABS = [
-  { id: "overview", icon: Activity, label: "Overview", color: "#14b8a6" },
-  { id: "sync", icon: RefreshCw, label: "Data Audit & Sync", color: "#60a5fa" },
-  { id: "export", icon: Download, label: "Real Export", color: "#34d399" },
-  { id: "users", icon: Users, label: "RBAC Profiles", color: "#c084fc" },
-  { id: "audit", icon: Shield, label: "Audit Log", color: "#f59e0b" },
-  { id: "add_child", icon: Plus, label: "Add Child (ML)", color: "#f87171" },
-  { id: "system", icon: Settings, label: "System Settings", color: "#94a3b8" },
+  { id: "overview", icon: Activity, label: "Overview", color: "#226048" },
+  { id: "sync", icon: RefreshCw, label: "Data Audit & Sync", color: "#845E2C" },
+  { id: "export", icon: Download, label: "Real Export", color: "#226048" },
+  { id: "users", icon: Users, label: "RBAC Profiles", color: "#A67B44" },
+  { id: "audit", icon: Shield, label: "Audit Log", color: "#A67B44" },
+  { id: "add_child", icon: Plus, label: "Add Child (ML)", color: "#A8432E" },
+  { id: "system", icon: Settings, label: "System Settings", color: "#75675C" },
 ] as const;
 
 function Badge({

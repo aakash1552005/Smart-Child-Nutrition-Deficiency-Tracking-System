@@ -91,6 +91,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     queryFn: () => fetchOverviewMetrics(district, ageBand),
     staleTime: 60 * 1000,
   });
+  const totalCohort = overviewData?.summary?.total ?? 0;
+  const healthyPct = totalCohort
+    ? (((overviewData?.summary?.low ?? 0) / totalCohort) * 100).toFixed(1)
+    : "—";
   const highAwaiting = Math.max(
     0,
     (overviewData?.summary?.high ?? 0) - (overviewData?.summary?.high_risk_intervened ?? 0)
@@ -215,7 +219,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   }
 
   const mlReady = mlHealth?.status === "ok";
-  const dotColor = !isOnline || !dbConnected ? "bg-red-500" : mlReady ? "bg-emerald-500" : "bg-amber-500";
+  const dotColor =
+    !isOnline || !dbConnected ? "bg-[#A8432E]" : mlReady ? "bg-[#226048]" : "bg-[#A67B44]";
   const statusTooltip = !isOnline
     ? `Offline mode active${offlineCount ? ` · ${offlineCount} queued` : ""}`
     : !dbConnected
@@ -234,20 +239,20 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           style={{ borderColor: "var(--border-subtle)" }}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-teal-500 flex items-center justify-center shrink-0 shadow-sm preserve-white">
-              <Activity size={18} className="text-white" />
+            <div className="w-9 h-9 rounded-xl bg-[#EDE3D4] dark:bg-[#2A201B] border border-[#DFD2C0] dark:border-[#C89B62]/25 flex items-center justify-center shrink-0">
+              <HeartHandshake size={18} className="text-[#845E2C] dark:text-[#C89B62]" />
             </div>
             {!isRail && (
               <div className="min-w-0">
                 <div
-                  className="font-bold text-sm tracking-tight truncate"
+                  className="font-display font-semibold text-[18px] leading-tight tracking-tight truncate"
                   style={{ color: "var(--text-primary)" }}
                 >
                   CNIT Portal
                 </div>
                 <div
-                  className="text-[11px] truncate"
-                  style={{ color: "var(--text-muted)" }}
+                  className="text-[9.5px] font-semibold uppercase tracking-[0.14em] truncate"
+                  style={{ color: "var(--accent-primary)" }}
                 >
                   Karnataka WCD Dept.
                 </div>
@@ -259,7 +264,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => setCollapsed(true)}
               aria-label="Collapse sidebar"
-              className="hidden lg:inline-flex p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 transition-colors"
+              className="hidden lg:inline-flex p-1.5 rounded-lg text-[#75675C] hover:text-[#231812] hover:bg-[#E9DEC9]/70 dark:text-[#A69584] dark:hover:text-[#F7F1E7] dark:hover:bg-[#2A201B] transition-colors"
             >
               <PanelLeftClose size={16} />
             </button>
@@ -273,7 +278,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => setCollapsed(false)}
                 aria-label="Expand sidebar"
-                className="p-2 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 transition-colors"
+                className="p-2 rounded-lg text-[#75675C] hover:text-[#231812] hover:bg-[#E9DEC9]/70 dark:text-[#A69584] dark:hover:text-[#F7F1E7] dark:hover:bg-[#2A201B] transition-colors"
               >
                 <PanelLeftOpen size={16} />
               </button>
@@ -284,7 +289,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             <div key={group.title}>
               {!isRail && (
                 <div
-                  className="text-[10px] font-semibold uppercase tracking-wider px-3 mb-2"
+                  className="text-[10px] font-semibold uppercase tracking-[0.14em] px-3 mb-2"
                   style={{ color: "var(--text-muted)" }}
                 >
                   {group.title}
@@ -305,7 +310,12 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                         isRail ? "justify-center p-2.5" : "gap-3 px-3 py-2.5"
                       } ${active ? "active" : ""}`}
                     >
-                      <Icon size={17} className="shrink-0" />
+                      <Icon
+                        size={17}
+                        className={`shrink-0 ${
+                          active ? "text-[#845E2C] dark:text-[#C89B62]" : ""
+                        }`}
+                      />
                       {!isRail && <span className="truncate">{label}</span>}
                     </Link>
                   );
@@ -320,18 +330,13 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           style={{ borderColor: "var(--border-subtle)" }}
         >
           {!isRail && (
-            <div className="rounded-2xl p-3.5 text-center bg-gradient-to-b from-blue-50 to-sky-50/60 dark:from-blue-500/10 dark:to-slate-900 border border-blue-100 dark:border-blue-500/20">
-              <div className="w-10 h-10 rounded-full bg-blue-600/10 dark:bg-blue-500/20 flex items-center justify-center mx-auto mb-2">
-                <HeartHandshake size={20} className="text-blue-600 dark:text-blue-400" />
+            <div className="rounded-xl px-3.5 py-3 bg-[#FAF6EE] dark:bg-[#241C17] border border-[#E4DACB] dark:border-[#C89B62]/20">
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#75675C] dark:text-[#A69584]">
+                <span className="w-2 h-2 rounded-full bg-[#226048] dark:bg-[#52A480]" />
+                Healthy Cohort
               </div>
-              <div
-                className="text-xs font-bold leading-snug"
-                style={{ color: "var(--text-primary)" }}
-              >
-                Healthy Children
-              </div>
-              <div className="text-[11px] font-medium text-blue-600 dark:text-blue-400 mt-0.5">
-                A Healthier Karnataka
+              <div className="font-display text-lg font-semibold text-[#231812] dark:text-[#F7F1E7] mt-0.5 tabular-nums">
+                {healthyPct}% <span className="font-sans text-xs font-normal text-[#54463C] dark:text-[#D9CCBD]">On Track</span>
               </div>
             </div>
           )}
@@ -341,7 +346,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => void handleFlushQueue()}
               disabled={!isOnline || syncingQueue}
-              className={`w-full flex items-center rounded-xl text-[11px] bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 disabled:opacity-60 ${
+              className={`w-full flex items-center rounded-xl text-[11px] bg-[#EDE3D4] dark:bg-[#C89B62]/15 border border-[#D4C3AA] dark:border-[#C89B62]/30 text-[#5C3D18] dark:text-[#E0B77C] disabled:opacity-60 ${
                 isRail ? "justify-center p-2" : "justify-between px-3 py-2"
               }`}
             >
@@ -357,7 +362,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             type="button"
             onClick={signOut}
             title={isRail ? "Sign Out" : undefined}
-            className={`w-full flex items-center rounded-xl text-xs font-medium text-slate-500 hover:text-red-600 hover:bg-red-50 dark:text-slate-400 dark:hover:text-red-300 dark:hover:bg-red-500/10 transition-colors ${
+            className={`w-full flex items-center rounded-xl text-xs font-medium text-[#75675C] hover:text-[#A8432E] hover:bg-[#A8432E]/10 dark:text-[#A69584] dark:hover:text-[#E68C78] dark:hover:bg-[#A8432E]/15 transition-colors ${
               isRail ? "justify-center p-2.5" : "gap-2.5 px-3 py-2"
             }`}
           >
@@ -429,19 +434,19 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => setOpen(true)}
               aria-label="Open navigation menu"
-              className="mobile-menu-btn p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 shrink-0"
+              className="mobile-menu-btn p-2 rounded-xl border border-[#E4DACB] dark:border-[#C89B62]/25 bg-[#F4EFE6] dark:bg-[#2A201B] text-[#231812] dark:text-[#F7F1E7] shrink-0"
             >
               <Menu size={18} />
             </button>
 
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100/90 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shrink-0">
-              <MapPin className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F4EFE6] dark:bg-[#2A201B] border border-[#E4DACB] dark:border-[#C89B62]/25 shrink-0">
+              <MapPin className="w-3.5 h-3.5 text-[#845E2C] dark:text-[#C89B62] shrink-0" />
               <select
                 id="global-district-filter"
                 value={district}
                 onChange={(e) => setDistrict(e.target.value)}
                 aria-label="Filter portal by District"
-                className="bg-transparent text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer max-w-[140px] sm:max-w-[175px] truncate"
+                className="bg-transparent text-xs font-medium text-[#231812] dark:text-[#F7F1E7] focus:outline-none cursor-pointer max-w-[140px] sm:max-w-[175px] truncate"
               >
                 <option value="All">All Districts (Statewide)</option>
                 {districts.map((d) => (
@@ -453,7 +458,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div
-              className="hidden md:flex items-center rounded-full bg-slate-100/90 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 p-0.5 shrink-0"
+              className="hidden md:flex items-center rounded-full bg-[#F4EFE6] dark:bg-[#2A201B] border border-[#E4DACB] dark:border-[#C89B62]/25 p-0.5 shrink-0"
               role="group"
               aria-label="Age group filter"
             >
@@ -464,8 +469,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                   onClick={() => setAgeBand(band)}
                   className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-all ${
                     ageBand === band
-                      ? "bg-white dark:bg-blue-600 text-blue-700 dark:text-white shadow-sm"
-                      : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white"
+                      ? "bg-[#231812] text-[#FBF8F3] dark:bg-[#C89B62] dark:text-[#16110E] shadow-sm"
+                      : "text-[#54463C] dark:text-[#D9CCBD] hover:text-[#231812] dark:hover:text-[#F7F1E7]"
                   }`}
                 >
                   {band === "All" ? "All Ages" : band}
@@ -477,11 +482,11 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => setCmdOpen(true)}
               aria-label="Open Child ID or navigation quick search"
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400 shrink-0 transition-colors"
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#F4EFE6] dark:bg-[#2A201B] hover:bg-[#EDE3D4] dark:hover:bg-[#332721] border border-[#E4DACB] dark:border-[#C89B62]/25 text-xs text-[#54463C] dark:text-[#D9CCBD] shrink-0 transition-colors"
             >
-              <Search className="w-3.5 h-3.5 text-slate-400" />
+              <Search className="w-3.5 h-3.5 text-[#845E2C] dark:text-[#C89B62]" />
               <span className="hidden lg:inline whitespace-nowrap">Find Child</span>
-              <kbd className="hidden xl:inline px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-500 font-mono">
+              <kbd className="hidden xl:inline px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#1B1512] border border-[#E4DACB] dark:border-[#C89B62]/25 text-[#75675C] dark:text-[#A69584] font-mono">
                 Ctrl+K
               </kbd>
             </button>
@@ -497,7 +502,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                     ? `Sync ${offlineCount} offline field records now`
                     : "Offline field capture mode active"
                 }
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border bg-[#EDE3D4] dark:bg-[#C89B62]/15 border-[#D4C3AA] dark:border-[#C89B62]/30 text-[#5C3D18] dark:text-[#E0B77C] whitespace-nowrap"
               >
                 <WifiOff className="w-3 h-3" />
                 <span>{!isOnline ? "Offline" : `${offlineCount} Pending`}</span>
@@ -507,7 +512,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             <div
               title={statusTooltip}
               aria-label={statusTooltip}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50/80 dark:bg-slate-800 border border-emerald-200/70 dark:border-slate-700 text-[11px] font-medium text-emerald-700 dark:text-slate-300 cursor-help shrink-0"
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F4EFE6] dark:bg-[#2A201B] border border-[#E4DACB] dark:border-[#C89B62]/25 text-[11px] font-medium text-[#226048] dark:text-[#D9CCBD] cursor-help shrink-0"
             >
               <span className={`w-2 h-2 rounded-full ${dotColor}`} />
               <span className="hidden xl:inline whitespace-nowrap">
@@ -520,7 +525,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               onClick={toggleTheme}
               aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
               title={dark ? "Switch to Light Mode" : "Switch to Dark Mode"}
-              className="p-2 rounded-full bg-slate-100/90 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-amber-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors"
+              className="p-2 rounded-full bg-[#F4EFE6] dark:bg-[#2A201B] border border-[#E4DACB] dark:border-[#C89B62]/25 text-[#54463C] dark:text-[#C89B62] hover:bg-[#EDE3D4] dark:hover:bg-[#332721] transition-colors"
             >
               {dark ? <Sun size={15} /> : <Moon size={15} />}
             </button>
@@ -530,23 +535,23 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               onClick={() => router.push("/dashboard/records?risk=High")}
               aria-label={`${highAwaiting} High-Risk children awaiting care`}
               title={`${highAwaiting} High-Risk children awaiting care`}
-              className="relative p-2 rounded-full bg-slate-100/90 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors"
+              className="relative p-2 rounded-full bg-[#F4EFE6] dark:bg-[#2A201B] border border-[#E4DACB] dark:border-[#C89B62]/25 text-[#54463C] dark:text-[#D9CCBD] hover:bg-[#EDE3D4] dark:hover:bg-[#332721] transition-colors"
             >
               <Bell size={15} />
               {highAwaiting > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center preserve-white">
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#A8432E] text-[#FBF8F3] text-[9px] font-bold flex items-center justify-center preserve-white">
                   {highAwaiting > 99 ? "99+" : highAwaiting}
                 </span>
               )}
             </button>
 
-            <div className="flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full bg-slate-100/70 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shrink-0">
-              <div className="w-7 h-7 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold text-xs shrink-0 preserve-white">
+            <div className="flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full bg-[#F4EFE6] dark:bg-[#2A201B] border border-[#E4DACB] dark:border-[#C89B62]/25 shrink-0">
+              <div className="w-7 h-7 rounded-full bg-[#231812] dark:bg-[#C89B62] flex items-center justify-center text-[#FBF8F3] dark:text-[#16110E] font-semibold text-xs shrink-0 preserve-white">
                 {user?.name ? user.name[0].toUpperCase() : "A"}
               </div>
               <div className="hidden sm:block leading-tight max-w-[130px]">
                 <div
-                  className="text-xs font-semibold truncate"
+                  className="text-xs font-medium truncate"
                   style={{ color: "var(--text-primary)" }}
                 >
                   {user?.name || "Portal User"}

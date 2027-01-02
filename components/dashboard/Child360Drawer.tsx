@@ -38,7 +38,7 @@ function ZScoreGauge({ label, value }: { label: string; value: number }) {
   const clamped = Math.max(-4, Math.min(4, Number(value || 0)));
   const pct = ((clamped + 4) / 8) * 100;
   const color =
-    clamped < -3 ? "#ef4444" : clamped < -2 ? "#f59e0b" : "#14b8a6";
+    clamped < -3 ? "#A8432E" : clamped < -2 ? "#A67B44" : "#226048";
   const status =
     clamped < -3 ? "Severe (<-3 SD)" : clamped < -2 ? "Moderate (<-2 SD)" : "Normal";
 
@@ -461,11 +461,11 @@ export function Child360Drawer() {
                   color: "#0f172a",
                 }}
               />
-              <ReferenceLine y={-2} stroke="#f59e0b" strokeDasharray="3 3" />
-              <ReferenceLine y={-3} stroke="#ef4444" strokeDasharray="3 3" />
-              <Line type="monotone" dataKey="haz" name="HAZ" stroke="#60a5fa" strokeWidth={2} dot={{ r: 3 }} />
-              <Line type="monotone" dataKey="waz" name="WAZ" stroke="#14b8a6" strokeWidth={2} dot={{ r: 3 }} />
-              <Line type="monotone" dataKey="whz" name="WHZ" stroke="#f97316" strokeWidth={2} dot={{ r: 3 }} />
+              <ReferenceLine y={-2} stroke="#A67B44" strokeDasharray="3 3" />
+              <ReferenceLine y={-3} stroke="#A8432E" strokeDasharray="3 3" />
+              <Line type="monotone" dataKey="haz" name="HAZ" stroke="#845E2C" strokeWidth={2} dot={{ r: 3 }} />
+              <Line type="monotone" dataKey="waz" name="WAZ" stroke="#226048" strokeWidth={2} dot={{ r: 3 }} />
+              <Line type="monotone" dataKey="whz" name="WHZ" stroke="#A8432E" strokeWidth={2} dot={{ r: 3 }} />
             </LineChart>
           </ResponsiveContainer>
 

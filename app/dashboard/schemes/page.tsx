@@ -196,10 +196,10 @@ export default function SchemesPage() {
       {/* Summary KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {[
-          { label: "Active Programmes", value: WELFARE_SCHEMES.length, icon: Gift, color: "#14b8a6" },
-          { label: "Cohort Children", value: coverage.total.toLocaleString(), icon: Users, color: "#60a5fa" },
-          { label: "Avg Eligibility Coverage", value: `${avgCoverage}%`, icon: TrendingUp, color: "#34d399" },
-          { label: "Zero-Scheme Children", value: coverage.unenrolled_all.toLocaleString(), icon: UserX, color: "#f87171" },
+          { label: "Active Programmes", value: WELFARE_SCHEMES.length, icon: Gift, color: "#A67B44" },
+          { label: "Cohort Children", value: coverage.total.toLocaleString(), icon: Users, color: "#845E2C" },
+          { label: "Avg Eligibility Coverage", value: `${avgCoverage}%`, icon: TrendingUp, color: "#226048" },
+          { label: "Zero-Scheme Children", value: coverage.unenrolled_all.toLocaleString(), icon: UserX, color: "#A8432E" },
         ].map(({ label, value, icon: Icon, color }) => (
           <div key={label} className="surface-card stat-card p-5 flex items-center gap-3.5">
             <div

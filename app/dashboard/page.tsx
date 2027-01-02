@@ -1,29 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import {
-  AlertTriangle,
-  ArrowUpRight,
-  Download,
-  Calendar,
-  Plus,
-} from "lucide-react";
-import {
-  BarChart,
-  Bar,
-  AreaChart,
-  Area,
-  CartesianGrid,
-  PieChart,
-  Pie,
-  Cell,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
+import { ArrowRight, Download, Plus } from "lucide-react";
 import { DEFICIENCIES, escapeCsvCell } from "@/lib/constants";
 import { fetchMonthlyRiskSeries, fetchOverviewMetrics } from "@/lib/supabase-data";
 import {
@@ -32,125 +12,15 @@ import {
   simulateForecast,
 } from "@/lib/ml-api";
 import { useDashboardContext } from "@/components/dashboard/DashboardContext";
+import { ImpactForecastChart, type ForecastSplinePoint } from "@/components/dashboard/ImpactForecastChart";
 import { DashboardSkeleton, ErrorBanner } from "@/components/dashboard/Skeletons";
-
-const ChartTooltip = ({ active, payload, label }: any) => {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="rounded-xl bg-white dark:bg-slate-950/95 border border-slate-200 dark:border-slate-700/80 px-3 py-2 text-xs shadow-xl">
-      <div className="font-semibold text-slate-900 dark:text-white mb-1">{label}</div>
-      {payload
-        .filter((p: any) => !String(p.name).startsWith("Expected range"))
-        .map((p: any) => (
-          <div key={p.name} className="flex items-center gap-2 mb-0.5 tabular-nums">
-            <span className="w-2 h-2 rounded-full" style={{ background: p.color }} />
-            <span className="text-slate-500 dark:text-slate-400">{p.name}:</span>
-            <span className="text-slate-900 dark:text-white font-semibold">
-              {typeof p.value === "number" && String(p.name).includes("%")
-                ? `${p.value}%`
-                : p.value}
-            </span>
-          </div>
-        ))}
-    </div>
-  );
-};
-
-function SparkLine({ color, id, path }: { color: string; id: string; path: string }) {
-  return (
-    <svg viewBox="0 0 96 32" className="w-20 h-8 shrink-0" aria-hidden="true">
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity="0.22" />
-          <stop offset="100%" stopColor={color} stopOpacity="0.0" />
-        </linearGradient>
-      </defs>
-      <path d={`${path} L 96 32 L 0 32 Z`} fill={`url(#${id})`} />
-      <path
-        d={path}
-        fill="none"
-        stroke={color}
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function CareDonutRing({
-  pct,
-  inCare,
-  awaiting,
-}: {
-  pct: number;
-  inCare: number;
-  awaiting: number;
-}) {
-  const ringData = [
-    { name: "Getting Help", value: Math.max(inCare, 0), color: "#2563eb" },
-    { name: "Still Waiting", value: Math.max(awaiting, 0), color: "#e11d48" },
-  ];
-  const empty = inCare === 0 && awaiting === 0;
-  const chartData = empty ? [{ name: "No urgent cases", value: 1, color: "#cbd5e1" }] : ringData;
-
-  return (
-    <div className="flex items-center gap-5">
-      <div className="relative w-24 h-24 shrink-0">
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Pie
-              data={chartData}
-              dataKey="value"
-              cx="50%"
-              cy="50%"
-              innerRadius={32}
-              outerRadius={44}
-              startAngle={90}
-              endAngle={-270}
-              stroke="none"
-              paddingAngle={empty ? 0 : 2}
-            >
-              {chartData.map((entry) => (
-                <Cell key={entry.name} fill={entry.color} />
-              ))}
-            </Pie>
-          </PieChart>
-        </ResponsiveContainer>
-        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-          <span className="text-lg font-extrabold text-slate-900 dark:text-white leading-none tabular-nums">
-            {pct}%
-          </span>
-          <span className="text-[9px] font-medium text-slate-400 mt-0.5">in care</span>
-        </div>
-      </div>
-
-      <div className="space-y-2 text-xs flex-1 min-w-0">
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-            <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
-            Getting Help
-          </span>
-          <span className="font-bold text-slate-900 dark:text-white tabular-nums">{inCare}</span>
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-600" />
-            Still Waiting
-          </span>
-          <span className="font-bold text-slate-900 dark:text-white tabular-nums">{awaiting}</span>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export default function DashboardPage() {
   const router = useRouter();
   const { district, setDistrict, ageBand } = useDashboardContext();
 
+  const [reachPct, setReachPct] = useState<number>(75);
   const [matrixSort, setMatrixSort] = useState<"pct" | "count">("pct");
-  const [distChartMode, setDistChartMode] = useState<"pct" | "count">("pct");
 
   const {
     data,
@@ -170,46 +40,80 @@ export default function DashboardPage() {
   });
 
   const summary = data?.summary;
+  const currentHigh = summary?.high ?? 66;
+  const currentMedium = summary?.medium ?? 721;
   const obsHighSeries = monthlySeries.map((r) => r.high_count);
   const obsMedSeries = monthlySeries.map((r) => r.medium_count);
 
-  const { data: fcData } = useQuery({
+  const poshanBoost = Math.round(reachPct * 0.6);
+  const ironBoost = Math.round(reachPct * 0.45);
+
+  const { data: fcSim } = useQuery({
     queryKey: [
-      "overview-forecast",
-      summary?.high ?? 66,
-      summary?.medium ?? 721,
+      "overview-spline-sim",
+      currentHigh,
+      currentMedium,
+      poshanBoost,
+      ironBoost,
       obsHighSeries.length,
     ],
     queryFn: async () => {
-      if (obsHighSeries.length >= 3) {
-        const sim = await simulateForecast({
-          current_high: summary?.high ?? 66,
-          current_medium: summary?.medium ?? 721,
-          poshan_boost_pct: 0,
-          iron_boost_pct: 0,
+      if (obsHighSeries.length >= 3 || reachPct > 0) {
+        return simulateForecast({
+          current_high: currentHigh,
+          current_medium: currentMedium,
+          poshan_boost_pct: poshanBoost,
+          iron_boost_pct: ironBoost,
           steps: 6,
-          observed_high_series: obsHighSeries,
-          observed_medium_series: obsMedSeries,
+          observed_high_series: obsHighSeries.length >= 3 ? obsHighSeries : undefined,
+          observed_medium_series: obsMedSeries.length >= 3 ? obsMedSeries : undefined,
         });
-        return {
-          forecast: sim.baseline,
-          model: "EmpiricalCohortTrend",
-          source: "growth_visits_calibrated",
-          confidence: 91,
-        };
       }
-      return getForecast(summary?.high ?? 66, summary?.medium ?? 721, 6);
+      const baseOnly = await getForecast(currentHigh, currentMedium, 6);
+      return { baseline: baseOnly.forecast, simulated: baseOnly.forecast };
     },
     enabled: Boolean(summary),
-    retry: 3,
-    retryDelay: 5000,
+    retry: 2,
+    retryDelay: 4000,
     placeholderData: () => ({
-      forecast: computeLocalForecastPreview(summary?.high ?? 66, summary?.medium ?? 721),
-      model: "LocalCohortPreview",
-      source: "client_preview_while_ml_wakes",
-      confidence: 89,
+      baseline: computeLocalForecastPreview(currentHigh, currentMedium, 0, 0, 6),
+      simulated: computeLocalForecastPreview(
+        currentHigh,
+        currentMedium,
+        poshanBoost,
+        ironBoost,
+        6
+      ),
     }),
   });
+
+  const forecastPoints = useMemo<ForecastSplinePoint[]>(() => {
+    const base =
+      fcSim?.baseline ?? computeLocalForecastPreview(currentHigh, currentMedium, 0, 0, 6);
+    const sim =
+      fcSim?.simulated ??
+      computeLocalForecastPreview(currentHigh, currentMedium, poshanBoost, ironBoost, 6);
+
+    return base.map((pt: any, idx: number) => {
+      const simPt = sim[idx] ?? pt;
+      const simVal = Number(simPt.high_predicted ?? pt.high_predicted);
+      const margin = Math.max(
+        2,
+        Math.round(
+          (Number(pt.high_upper ?? pt.high_predicted) -
+            Number(pt.high_lower ?? pt.high_predicted)) /
+            2
+        )
+      );
+      return {
+        month: String(pt.month).split(" ")[0] ?? pt.month,
+        baseline: Number(pt.high_predicted),
+        simulated: simVal,
+        lower: Math.max(0, simVal - margin),
+        upper: simVal + margin,
+      };
+    });
+  }, [fcSim, currentHigh, currentMedium, poshanBoost, ironBoost]);
 
   if (isLoading) return <DashboardSkeleton />;
   if (isError || !summary) {
@@ -251,47 +155,30 @@ export default function DashboardPage() {
     name: d.short,
     value: +(((countLookup[d.key] ?? 0) / n) * 100).toFixed(1),
     count: countLookup[d.key] ?? 0,
-    color: d.color,
   })).sort((a, b) => b.value - a.value);
+
+  const defScaleMax = Math.max(20, Math.ceil((indicators[0]?.value ?? 16) / 5) * 5);
 
   const rawDistricts = data?.districts ?? [];
   const sortedMatrix = [...rawDistricts].sort((a, b) => {
     if (matrixSort === "pct") {
-      const rateA = a.total ? a.high / a.total : 0;
-      const rateB = b.total ? b.high / b.total : 0;
+      const rateA = a.total ? (a.high + a.medium) / a.total : 0;
+      const rateB = b.total ? (b.high + b.medium) / b.total : 0;
       return rateB - rateA || b.high - a.high;
     }
     return b.high - a.high || b.medium - a.medium;
   });
 
-  const distChartData = [...rawDistricts]
-    .sort((a, b) => {
-      const riskA = a.total ? (a.high + a.medium) / a.total : 0;
-      const riskB = b.total ? (b.high + b.medium) / b.total : 0;
-      return riskB - riskA;
-    })
-    .map((d) => {
-      const tot = d.total || 1;
-      return {
-        district: d.district,
-        low: d.low,
-        medium: d.medium,
-        high: d.high,
-        highPct: +((d.high / tot) * 100).toFixed(1),
-        mediumPct: +((d.medium / tot) * 100).toFixed(1),
-      };
-    });
-
-  const forecastSeries = (fcData?.forecast ?? []).map((pt: any) => ({
-    ...pt,
-    high_ci_band: [pt.high_lower ?? pt.high_predicted, pt.high_upper ?? pt.high_predicted],
-  }));
-  const lastPoint = forecastSeries[forecastSeries.length - 1];
+  const maxDistCount = Math.max(1, ...sortedMatrix.map((d) => d.high + d.medium));
+  const maxDistPct = Math.max(
+    1,
+    ...sortedMatrix.map((d) => (d.total ? ((d.high + d.medium) / d.total) * 100 : 0))
+  );
 
   function exportSummaryCSV() {
-    const header = "District,Total,Low,Medium,High,High_Pct";
+    const header = "District,Total,Low,Medium,High,At_Risk_Pct";
     const rows = sortedMatrix.map((d) => {
-      const pct = d.total ? ((d.high / d.total) * 100).toFixed(2) : "0.00";
+      const pct = d.total ? (((d.high + d.medium) / d.total) * 100).toFixed(2) : "0.00";
       return [d.district, d.total, d.low, d.medium, d.high, pct]
         .map(escapeCsvCell)
         .join(",");
@@ -305,558 +192,340 @@ export default function DashboardPage() {
     URL.revokeObjectURL(url);
   }
 
-  function buildSparkPath(vals: number[], fallback: string): string {
-    if (vals.length < 2) return fallback;
-    const min = Math.min(...vals);
-    const max = Math.max(...vals);
-    const span = max - min || 1;
-    return vals
-      .map((v, i) => {
-        const x = Math.round((i / (vals.length - 1)) * 96);
-        const y = Math.round(26 - ((v - min) / span) * 20);
-        return `${i === 0 ? "M" : "L"} ${x} ${y}`;
-      })
-      .join(" ");
-  }
-
-  const distTotals = sortedMatrix.map((d) => d.total);
-  const distHighs = sortedMatrix.map((d) => d.high);
-  const obsHighVals = monthlySeries.map((r) => r.high_count);
-  const fcHighVals = forecastSeries.map((f: any) => Number(f.high_predicted ?? 0));
+  const scopeMonth = new Date().toLocaleDateString("en-IN", {
+    month: "short",
+    year: "numeric",
+  });
 
   return (
-    <div className="p-4 md:p-5 space-y-4 animate-fade-in">
-      {/* Header Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div>
-          <h1 className="text-[22px] font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
-            Dashboard Overview
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {district === "All" ? "All of Karnataka" : district} ·{" "}
-            {ageBand === "All" ? "Children ages 0–5 years" : `Age group ${ageBand}`}
+    <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8 space-y-5 animate-fade-in">
+      {/* Concept 3 Editorial Hero + Open Hairline KPI Strip */}
+      <div className="flex flex-col justify-between gap-4 border-b border-[#E4DACB] dark:border-[#C89B62]/20 pb-5 lg:flex-row lg:items-end">
+        <div className="space-y-1.5">
+          <p className="editorial-eyebrow">
+            Integrated Child Development Services · {scopeMonth} ·{" "}
+            {district === "All" ? "Karnataka Statewide" : district}
+            {ageBand !== "All" ? ` · Ages ${ageBand}` : ""}
           </p>
+          <h1 className="font-display text-3xl sm:text-[42px] font-normal leading-[1.06] text-[#231812] dark:text-[#F7F1E7]">
+            Every child in care,{" "}
+            <span className="italic text-[#845E2C] dark:text-[#C89B62]">
+              zero blind spots
+            </span>
+          </h1>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300">
-            <Calendar className="w-3.5 h-3.5 text-slate-400" />
-            {new Date().toLocaleDateString("en-IN", { month: "short", year: "numeric" })}
-          </span>
+        {/* Right Open-Grid KPI Metrics Separated by Fine Hairlines */}
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 sm:flex-nowrap">
           <button
             type="button"
-            onClick={exportSummaryCSV}
-            className="btn-primary px-3.5 py-1.5 rounded-lg text-xs inline-flex items-center gap-1.5"
+            onClick={() => router.push("/dashboard/records")}
+            className="text-left group"
           >
-            <Download className="w-3.5 h-3.5" />
-            Export
+            <div className="font-body text-2xl sm:text-3xl font-normal tabular-nums text-[#231812] dark:text-[#F7F1E7] group-hover:text-[#845E2C] transition-colors">
+              {total.toLocaleString()}
+            </div>
+            <div className="text-[11px] text-[#6E6055] dark:text-[#B5A594]">
+              Total Tracked
+            </div>
           </button>
-        </div>
-      </div>
 
-      {/* Slim Alert Bar */}
-      {summary.high > 0 && (
-        <div className="rounded-xl border border-rose-200/90 dark:border-rose-500/25 bg-rose-50/85 dark:bg-rose-500/10 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200">
-            <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
-            <span>
-              {highAwaiting > 0 ? (
-                <>
-                  <strong className="text-rose-700 dark:text-rose-400 tabular-nums">
-                    {highAwaiting} of {summary.high}
-                  </strong>{" "}
-                  urgent cases still need help ({highIntervened} already getting care)
-                </>
-              ) : (
-                <>
-                  All{" "}
-                  <strong className="text-emerald-700 dark:text-emerald-400 tabular-nums">
-                    {summary.high}
-                  </strong>{" "}
-                  urgent cases are getting care
-                </>
-              )}{" "}
-              ·{" "}
-              <button
-                type="button"
-                onClick={() => router.push("/dashboard/records?vaccination=incomplete")}
-                className="font-semibold text-amber-700 dark:text-amber-300 hover:underline tabular-nums"
-              >
-                {unvacCount.toLocaleString()} ({unvacPct}%) missed or incomplete vaccines
-              </button>
-            </span>
-          </div>
+          <div className="hidden sm:block h-10 w-px bg-[#E4DACB] dark:bg-[#C89B62]/20" />
+
+          <button
+            type="button"
+            onClick={() => router.push("/dashboard/schemes")}
+            className="text-left group"
+          >
+            <div
+              className={`font-body text-2xl sm:text-3xl font-normal tabular-nums transition-colors ${
+                intervenedPct >= 75
+                  ? "text-[#226048] dark:text-[#52A480]"
+                  : "text-[#A8432E] dark:text-[#D97762]"
+              }`}
+            >
+              {intervenedPct}%
+            </div>
+            <div className="text-[11px] text-[#6E6055] dark:text-[#B5A594]">
+              Urgent Care ({highIntervened}/{summary.high})
+            </div>
+          </button>
+
+          <div className="hidden sm:block h-10 w-px bg-[#E4DACB] dark:bg-[#C89B62]/20" />
+
           <button
             type="button"
             onClick={() => router.push("/dashboard/records?risk=High")}
-            className="text-xs font-semibold text-rose-700 dark:text-rose-300 hover:underline inline-flex items-center gap-1 shrink-0"
+            className="text-left group"
           >
-            View Urgent Cases <ArrowUpRight className="w-3.5 h-3.5" />
+            <div className="font-body text-2xl sm:text-3xl font-normal tabular-nums text-[#231812] dark:text-[#F7F1E7] group-hover:text-[#A8432E] transition-colors">
+              {highAwaiting.toLocaleString()}
+            </div>
+            <div className="text-[11px] text-[#6E6055] dark:text-[#B5A594]">
+              Awaiting NRC
+            </div>
+          </button>
+
+          <div className="hidden sm:block h-10 w-px bg-[#E4DACB] dark:bg-[#C89B62]/20" />
+
+          <button
+            type="button"
+            onClick={() => router.push("/dashboard/records?vaccination=incomplete")}
+            className="text-left group"
+          >
+            <div className="font-body text-2xl sm:text-3xl font-normal tabular-nums text-[#231812] dark:text-[#F7F1E7] group-hover:text-[#845E2C] transition-colors">
+              {unvacCount.toLocaleString()}
+            </div>
+            <div className="text-[11px] text-[#6E6055] dark:text-[#B5A594]">
+              Vaccine Gap ({unvacPct}%)
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={exportSummaryCSV}
+            title="Export Statewide Summary CSV"
+            className="ml-auto sm:ml-2 inline-flex items-center gap-1.5 rounded-full border border-[#E4DACB] dark:border-[#C89B62]/25 bg-white dark:bg-[#201915] px-3 py-1.5 text-xs font-medium text-[#231812] dark:text-[#F7F1E7] hover:border-[#A67B44] transition-colors"
+          >
+            <Download className="w-3.5 h-3.5 text-[#845E2C] dark:text-[#C89B62]" />
+            <span>Export</span>
           </button>
         </div>
-      )}
-
-      {/* Row 1: 4 Sleek Compact KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        <button
-          type="button"
-          onClick={() => router.push("/dashboard/records")}
-          className="surface-card stat-card px-4 py-3.5 text-left"
-        >
-          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-            Total Children
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums leading-none">
-                {total.toLocaleString()}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
-                {summary.low.toLocaleString()} healthy · {summary.medium.toLocaleString()} to watch
-              </div>
-            </div>
-            <SparkLine
-              color="#2563eb"
-              id="spBlue"
-              path={buildSparkPath(distTotals, "M 0 18 L 96 18")}
-            />
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => router.push("/dashboard/schemes")}
-          className="surface-card stat-card px-4 py-3.5 text-left"
-        >
-          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-            Receiving Care
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums leading-none">
-                {intervenedPct}%
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
-                {highIntervened} of {summary.high} urgent cases
-              </div>
-            </div>
-            <SparkLine
-              color="#10b981"
-              id="spGreen"
-              path={buildSparkPath(
-                sortedMatrix.map((d) => (d.total ? Math.round((d.low / d.total) * 100) : 0)),
-                "M 0 14 L 96 14"
-              )}
-            />
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => router.push("/dashboard/records?risk=High")}
-          className="surface-card stat-card px-4 py-3.5 text-left"
-        >
-          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-            Urgent Cases
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <div className="text-2xl font-bold text-rose-600 dark:text-rose-400 tabular-nums leading-none">
-                {summary.high.toLocaleString()}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
-                {highPct}% of all children
-              </div>
-            </div>
-            <SparkLine
-              color="#e11d48"
-              id="spRed"
-              path={buildSparkPath(
-                obsHighVals.length >= 2 ? obsHighVals : fcHighVals.length >= 2 ? fcHighVals : distHighs,
-                "M 0 20 L 96 20"
-              )}
-            />
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => router.push("/dashboard/records?vaccination=incomplete")}
-          className="surface-card stat-card px-4 py-3.5 text-left"
-        >
-          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-            Missed Vaccines
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums leading-none">
-                {unvacCount.toLocaleString()}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
-                {unvacPct}% not fully vaccinated
-              </div>
-            </div>
-            <SparkLine
-              color="#7c3aed"
-              id="spViolet"
-              path={buildSparkPath(
-                sortedMatrix.map((d) => d.medium),
-                "M 0 18 L 96 18"
-              )}
-            />
-          </div>
-        </button>
       </div>
 
-      {/* Row 2: 3 Modern Horizontal Summary Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
-        {/* Card 1: Children by Health Status */}
-        <div className="surface-card p-4 space-y-3">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Children by Health Status
-            </h2>
-            <p className="text-[11px] text-slate-400 tabular-nums">
-              {total.toLocaleString()} total
-            </p>
-          </div>
+      {/* Centerpiece 2-Panel Concept 3 Workspace */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-stretch">
+        {/* Left Crisp Ivory Smooth Spline Forecast Panel */}
+        <section className="rounded-2xl border border-[#E4DACB] dark:border-[#C89B62]/20 bg-white dark:bg-[#201915] p-6 shadow-sm lg:col-span-7">
+          <ImpactForecastChart
+            currentHigh={currentHigh}
+            points={forecastPoints}
+            reachPct={reachPct}
+            onChangeReachPct={setReachPct}
+          />
+        </section>
+
+        {/* Right Oatmeal Cream Priority & Deficiency Panel */}
+        <aside className="rounded-2xl border border-[#E4DACB] dark:border-[#C89B62]/20 bg-[#F4EFE6] dark:bg-[#241C17] p-6 flex flex-col justify-between gap-5 lg:col-span-5">
+          {/* Top: District Priority Matrix */}
           <div className="space-y-3">
-            <div>
-              <div className="flex items-center justify-between text-xs mb-1.5">
-                <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-                  Healthy: {summary.low.toLocaleString()}
-                </span>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 tabular-nums">
-                  {lowPct}%
-                </span>
-              </div>
-              <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-emerald-500 transition-all duration-500"
-                  style={{ width: `${lowPct}%` }}
-                />
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center justify-between text-xs mb-1.5">
-                <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-                  Needs Watching: {summary.medium.toLocaleString()}
-                </span>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 tabular-nums">
-                  {medPct}%
-                </span>
-              </div>
-              <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-amber-500 transition-all duration-500"
-                  style={{ width: `${medPct}%` }}
-                />
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-medium text-[#231812] dark:text-[#F7F1E7]">
+                District Priority Matrix
+              </h2>
+              <div className="flex rounded-full border border-[#DFD2C0] dark:border-[#C89B62]/25 bg-[#FAF6EE] dark:bg-[#1B1512] p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setMatrixSort("pct")}
+                  className={`px-2.5 py-0.5 rounded-full font-medium transition-colors ${
+                    matrixSort === "pct"
+                      ? "bg-[#231812] text-[#FBF8F3] dark:bg-[#C89B62] dark:text-[#16110E]"
+                      : "text-[#6E6055] dark:text-[#B5A594]"
+                  }`}
+                >
+                  % At-Risk
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMatrixSort("count")}
+                  className={`px-2.5 py-0.5 rounded-full font-medium transition-colors ${
+                    matrixSort === "count"
+                      ? "bg-[#231812] text-[#FBF8F3] dark:bg-[#C89B62] dark:text-[#16110E]"
+                      : "text-[#6E6055] dark:text-[#B5A594]"
+                  }`}
+                >
+                  Count
+                </button>
               </div>
             </div>
-          </div>
-        </div>
 
-        {/* Card 2: Vaccination Status */}
-        <div className="surface-card p-4 flex flex-col justify-between">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white mb-1">
-              Vaccination Status
-            </h2>
-            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-              {vacPct}%
+            <div className="space-y-2 max-h-[168px] overflow-y-auto pr-1">
+              {sortedMatrix.map((d) => {
+                const atRiskCount = d.high + d.medium;
+                const atRiskPct = d.total ? +((atRiskCount / d.total) * 100).toFixed(1) : 0;
+                const highShare = atRiskCount > 0 ? (d.high / atRiskCount) * 100 : 0;
+                const trackFillPct =
+                  matrixSort === "pct"
+                    ? Math.max(8, (atRiskPct / maxDistPct) * 100)
+                    : Math.max(8, (atRiskCount / maxDistCount) * 100);
+                const isSelected = district === d.district;
+
+                return (
+                  <button
+                    key={d.district}
+                    type="button"
+                    onClick={() => setDistrict(isSelected ? "All" : d.district)}
+                    title={`${d.district}: ${d.high} Urgent, ${d.medium} Watch out of ${d.total}`}
+                    className={`w-full grid grid-cols-12 items-center gap-2.5 rounded-lg px-2 py-1 text-left transition-colors ${
+                      isSelected
+                        ? "bg-[#E9DEC9] dark:bg-[#332721]"
+                        : "hover:bg-[#EAE1D2]/70 dark:hover:bg-[#2A201B]"
+                    }`}
+                  >
+                    <span className="col-span-4 truncate text-xs font-medium text-[#231812] dark:text-[#F7F1E7]">
+                      {d.district}
+                    </span>
+                    <div className="col-span-6 h-2.5 rounded-full bg-[#E5DDD0] dark:bg-[#1B1512] overflow-hidden">
+                      <div
+                        className="h-full rounded-full flex overflow-hidden transition-all duration-500"
+                        style={{ width: `${Math.min(100, trackFillPct)}%` }}
+                      >
+                        <div
+                          className="h-full bg-[#231812] dark:bg-[#F7F1E7]"
+                          style={{ width: `${Math.max(12, highShare)}%` }}
+                        />
+                        <div
+                          className="h-full bg-[#A8432E] dark:bg-[#D97762] flex-1"
+                        />
+                      </div>
+                    </div>
+                    <span className="col-span-2 text-right text-xs font-medium tabular-nums text-[#231812] dark:text-[#F7F1E7]">
+                      {matrixSort === "pct" ? `${atRiskPct}%` : atRiskCount}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          </div>
-
-          <div className="my-2.5 space-y-1.5">
-            <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
-              <div className="h-full bg-blue-600" style={{ width: `${vacPct}%` }} />
-              <div className="h-full bg-slate-200 dark:bg-slate-700" style={{ width: `${unvacPct}%` }} />
-            </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-              <span>{vacPct}% Complete</span>
-              <span>{unvacPct}% Partial/None</span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-300 tabular-nums">
-              Breastfeeding {bfPct}%
-            </span>
-            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-300 tabular-nums">
-              POSHAN {poshanPct}%
-            </span>
-            <button
-              type="button"
-              onClick={() => router.push("/dashboard/risk")}
-              className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-500/15 text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 inline-flex items-center gap-0.5"
-            >
-              <Plus size={11} /> Add Health Check
-            </button>
-          </div>
-        </div>
-
-        {/* Card 3: Care for Urgent Cases Donut */}
-        <div className="surface-card p-4 flex flex-col justify-between">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white mb-1">
-            Care for Urgent Cases
-          </h2>
-          <CareDonutRing pct={intervenedPct} inCare={highIntervened} awaiting={highAwaiting} />
-        </div>
-      </div>
-
-      {/* Row 3: Modern Bento Analytics Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
-        {/* Left: Districts Needing Help Horizontal Pill Bars */}
-        <div className="surface-card p-4 lg:col-span-6 flex flex-col">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Districts Needing Help
-            </h3>
-            <div className="flex rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-0.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => setDistChartMode("pct")}
-                className={`px-2.5 py-0.5 rounded-md font-medium transition-all ${
-                  distChartMode === "pct"
-                    ? "bg-white dark:bg-blue-600 text-slate-900 dark:text-white shadow-sm"
-                    : "text-slate-500 dark:text-slate-400"
-                }`}
-              >
-                % At-Risk
-              </button>
-              <button
-                type="button"
-                onClick={() => setDistChartMode("count")}
-                className={`px-2.5 py-0.5 rounded-md font-medium transition-all ${
-                  distChartMode === "count"
-                    ? "bg-white dark:bg-blue-600 text-slate-900 dark:text-white shadow-sm"
-                    : "text-slate-500 dark:text-slate-400"
-                }`}
-              >
-                Total Count
-              </button>
-            </div>
-          </div>
-
-          <div className="flex-1 min-h-[290px]">
-            <ResponsiveContainer width="100%" height={300}>
-              <BarChart
-                data={distChartData}
-                layout="vertical"
-                margin={{ top: 4, left: 4, right: 16, bottom: 4 }}
-                barSize={14}
-              >
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" strokeOpacity={0.7} />
-                <XAxis
-                  type="number"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fontSize: 10, fill: "#64748b" }}
-                  unit={distChartMode === "pct" ? "%" : ""}
-                />
-                <YAxis
-                  type="category"
-                  dataKey="district"
-                  axisLine={false}
-                  tickLine={false}
-                  width={108}
-                  interval={0}
-                  tick={{ fontSize: 11, fill: "#475569", fontWeight: 500 }}
-                />
-                <Tooltip content={<ChartTooltip />} cursor={{ fill: "rgba(37,99,235,0.05)" }} />
-                {distChartMode === "pct" ? (
-                  <>
-                    <Bar dataKey="highPct" name="High Risk %" fill="#e11d48" stackId="riskPct" radius={[4, 0, 0, 4]} />
-                    <Bar
-                      dataKey="mediumPct"
-                      name="Medium Risk %"
-                      fill="#f59e0b"
-                      stackId="riskPct"
-                      radius={[0, 6, 6, 0]}
-                    />
-                  </>
-                ) : (
-                  <>
-                    <Bar dataKey="high" name="Urgent" fill="#e11d48" stackId="cnt" />
-                    <Bar dataKey="medium" name="Watch" fill="#f59e0b" stackId="cnt" />
-                    <Bar dataKey="low" name="Healthy" fill="#2563eb" stackId="cnt" radius={[0, 6, 6, 0]} />
-                  </>
-                )}
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="flex items-center justify-center gap-5 pt-2 text-[11px] font-medium text-slate-600 dark:text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-rose-600" />
-              {distChartMode === "pct" ? "High Risk %" : "Urgent"}
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-amber-500" />
-              {distChartMode === "pct" ? "Medium Risk %" : "Watch"}
-            </span>
-            {distChartMode === "count" && (
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-blue-600" />
-                Healthy
+            <div className="flex items-center justify-between text-[10.5px] text-[#75675C] dark:text-[#A69584]">
+              <span className="inline-flex items-center gap-3">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-[#231812] dark:bg-[#F7F1E7]" />
+                  Urgent ({summary.high})
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-[#A8432E] dark:bg-[#D97762]" />
+                  Watch ({summary.medium})
+                </span>
               </span>
-            )}
+              <span>Click district to filter</span>
+            </div>
           </div>
-        </div>
 
-        {/* Right Stack: Common Deficiencies + Forecast & Districts */}
-        <div className="lg:col-span-6 flex flex-col gap-3.5">
-          {/* Top: Compact 3-Column Common Deficiencies Grid */}
-          <div className="surface-card p-4">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-3">
-              Common Deficiencies
-            </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3">
+          <div className="border-t border-[#E4DACB] dark:border-[#C89B62]/20" />
+
+          {/* Bottom: Common Deficiencies Prevalence (0-20% Explicit Scale) */}
+          <div className="space-y-2.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="font-display text-lg font-medium text-[#231812] dark:text-[#F7F1E7]">
+                Common Deficiencies Prevalence
+              </h2>
+              <span className="text-[11px] text-[#75675C] dark:text-[#A69584] tabular-nums">
+                0–{defScaleMax}% Scale
+              </span>
+            </div>
+
+            <div className="space-y-2">
               {indicators.map(({ key, name, value, count }) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => router.push(`/dashboard/records?deficiency=${key}`)}
-                  className="text-left group"
+                  className="w-full grid grid-cols-12 items-center gap-2 text-left group rounded px-1 py-0.5 hover:bg-[#EAE1D2]/60 dark:hover:bg-[#2A201B] transition-colors"
                 >
-                  <div className="flex items-center justify-between text-[11px] mb-1 gap-1">
-                    <span className="font-medium text-slate-700 dark:text-slate-300 group-hover:text-blue-600 truncate">
-                      {name}
-                    </span>
-                    <span className="tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
-                      <strong className="text-slate-900 dark:text-white">{value}%</strong> · {count}
-                    </span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <span className="col-span-4 truncate text-xs text-[#54463C] dark:text-[#D9CCBD] group-hover:text-[#231812]">
+                    {name}
+                  </span>
+                  <div className="col-span-5 h-2 rounded-full bg-[#E5DDD0] dark:bg-[#1B1512] overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-blue-600 group-hover:bg-blue-500 transition-all duration-500"
-                      style={{ width: `${Math.min(100, Math.max(value > 0 ? 2 : 0, value))}%` }}
+                      className="h-full rounded-full bg-[#B88940] group-hover:bg-[#845E2C] transition-all duration-500"
+                      style={{
+                        width: `${Math.min(100, Math.max(value > 0 ? 3 : 0, (value / defScaleMax) * 100))}%`,
+                      }}
                     />
                   </div>
+                  <span className="col-span-3 text-right text-[11px] tabular-nums text-[#231812] dark:text-[#F7F1E7]">
+                    <strong>{value}%</strong>{" "}
+                    <span className="text-[#75675C] dark:text-[#A69584]">· {count}</span>
+                  </span>
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Bottom Split: Smooth Outlook Spline + Compact All 10 Districts */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 flex-1">
-            <div className="surface-card p-4 sm:col-span-7 flex flex-col justify-between relative">
-              <div className="flex items-start justify-between gap-2 mb-1">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Next 6 Months Outlook
-                </h3>
-                {lastPoint && (
-                  <button
-                    type="button"
-                    onClick={() => router.push("/dashboard/forecast")}
-                    className="rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/95 dark:bg-emerald-500/15 px-2.5 py-1.5 text-left text-[10px] leading-snug text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100 transition-colors shrink-0"
-                  >
-                    <div className="font-bold">Expected by {lastPoint.month}:</div>
-                    <div className="tabular-nums">
-                      {lastPoint.high_predicted} urgent ({lastPoint.high_lower}–{lastPoint.high_upper})
-                    </div>
-                    <div className="font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5">
-                      Try Improvement Plan →
-                    </div>
-                  </button>
-                )}
-              </div>
+          <button
+            type="button"
+            onClick={() => router.push("/dashboard/records?risk=High")}
+            className="btn-primary flex w-full items-center justify-center gap-2 rounded-lg py-3 text-xs uppercase tracking-[0.16em]"
+          >
+            Inspect Priority Records
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </aside>
+      </div>
 
-              {forecastSeries.length > 0 ? (
-                <ResponsiveContainer width="100%" height={155}>
-                  <AreaChart data={forecastSeries} margin={{ top: 8, left: -18, right: 8, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="outlookFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#2563eb" stopOpacity={0.22} />
-                        <stop offset="100%" stopColor="#2563eb" stopOpacity={0.01} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" strokeOpacity={0.7} />
-                    <XAxis
-                      dataKey="month"
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fontSize: 10, fill: "#64748b" }}
-                    />
-                    <YAxis
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fontSize: 10, fill: "#64748b" }}
-                      domain={[0, (max: number) => Math.max(80, Math.ceil(max * 1.15))]}
-                    />
-                    <Tooltip content={<ChartTooltip />} />
-                    <Area
-                      type="monotone"
-                      dataKey="high_ci_band"
-                      name="Expected range"
-                      stroke="none"
-                      fill="#93c5fd"
-                      fillOpacity={0.25}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="high_predicted"
-                      name="Urgent Cases"
-                      stroke="#2563eb"
-                      strokeWidth={2.5}
-                      fill="url(#outlookFill)"
-                      dot={{ r: 3.5, fill: "#ffffff", stroke: "#2563eb", strokeWidth: 2 }}
-                      activeDot={{ r: 5, fill: "#2563eb" }}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="h-36 flex items-center justify-center text-xs text-slate-400">
-                  Loading outlook...
-                </div>
-              )}
+      {/* Subtle Secondary Operational Strip (Clinical & Immunization Coverage) */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="rounded-xl border border-[#E4DACB] dark:border-[#C89B62]/20 bg-white dark:bg-[#201915] px-5 py-4 space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium uppercase tracking-[0.12em] text-[#75675C] dark:text-[#A69584]">
+              Cohort Risk Split
+            </span>
+            <span className="tabular-nums text-[#231812] dark:text-[#F7F1E7] font-medium">
+              {total.toLocaleString()} total
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-[#EFEAE2] dark:bg-[#1B1512] overflow-hidden flex">
+            <div className="h-full bg-[#226048]" style={{ width: `${lowPct}%` }} />
+            <div className="h-full bg-[#B88940]" style={{ width: `${medPct}%` }} />
+            <div className="h-full bg-[#A8432E]" style={{ width: `${highPct}%` }} />
+          </div>
+          <div className="flex flex-wrap items-center justify-between text-[11px] text-[#54463C] dark:text-[#D9CCBD] tabular-nums">
+            <span>Healthy {lowPct}% ({summary.low.toLocaleString()})</span>
+            <span>Watch {medPct}%</span>
+            <span className="font-semibold text-[#A8432E] dark:text-[#D97762]">
+              Urgent {highPct}%
+            </span>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-[#E4DACB] dark:border-[#C89B62]/20 bg-white dark:bg-[#201915] px-5 py-4 space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium uppercase tracking-[0.12em] text-[#75675C] dark:text-[#A69584]">
+              Immunization &amp; Schemes
+            </span>
+            <span className="font-semibold text-[#231812] dark:text-[#F7F1E7] tabular-nums">
+              {vacPct}% Immunized
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-[#EFEAE2] dark:bg-[#1B1512] overflow-hidden flex">
+            <div className="h-full bg-[#845E2C]" style={{ width: `${vacPct}%` }} />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#54463C] dark:text-[#D9CCBD] tabular-nums">
+            <span>Breastfeeding {bfPct}%</span>
+            <span>POSHAN {poshanPct}%</span>
+            <button
+              type="button"
+              onClick={() => router.push("/dashboard/records?vaccination=incomplete")}
+              className="font-medium text-[#845E2C] dark:text-[#C89B62] hover:underline"
+            >
+              Follow-up {unvacCount.toLocaleString()} →
+            </button>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-[#E4DACB] dark:border-[#C89B62]/20 bg-[#F4EFE6] dark:bg-[#241C17] px-5 py-4 flex items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-medium uppercase tracking-[0.12em] text-[#75675C] dark:text-[#A69584]">
+              Clinical Field Entry
             </div>
-
-            <div className="surface-card p-4 sm:col-span-5 flex flex-col">
-              <div className="flex items-center justify-between gap-1 mb-2.5">
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                  {sortedMatrix.length === 1 ? sortedMatrix[0].district : `All ${sortedMatrix.length} Districts`}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setMatrixSort(matrixSort === "pct" ? "count" : "pct")}
-                  className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-blue-50 shrink-0"
-                >
-                  {matrixSort === "pct" ? "% Urgent" : "Count"}
-                </button>
-              </div>
-              <div className="space-y-1 overflow-y-auto max-h-[168px] pr-1">
-                {sortedMatrix.map((d, idx) => {
-                  const distHighPct = d.total ? ((d.high / d.total) * 100).toFixed(2) : "0.00";
-                  const isSelected = district === d.district;
-                  return (
-                    <button
-                      key={d.district}
-                      type="button"
-                      onClick={() => setDistrict(isSelected ? "All" : d.district)}
-                      className={`w-full flex items-center justify-between text-xs px-2 py-1.5 rounded-lg transition-colors ${
-                        isSelected
-                          ? "bg-blue-50 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 font-semibold"
-                          : "hover:bg-slate-50 dark:hover:bg-slate-800/70 text-slate-700 dark:text-slate-300"
-                      }`}
-                    >
-                      <span className="truncate font-medium">{d.district}</span>
-                      <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
-                        <span className="font-semibold text-slate-900 dark:text-white">
-                          {matrixSort === "pct" ? `${distHighPct}%` : d.high}
-                        </span>
-                        {idx === 0 && d.high > 0 && (
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-500/20 text-rose-600 dark:text-rose-300">
-                            Top
-                          </span>
-                        )}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="text-sm font-medium text-[#231812] dark:text-[#F7F1E7] tabular-nums">
+              {highIntervened} in NRC/ICDS ·{" "}
+              <span className="text-[#A8432E] dark:text-[#D97762]">
+                {highAwaiting} awaiting care
+              </span>
+            </div>
+            <div className="text-[11px] text-[#6E6055] dark:text-[#B5A594]">
+              Offline-ready WHO LMS + MUAC assessment
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => router.push("/dashboard/risk")}
+            className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-[#231812] dark:border-[#C89B62] bg-white dark:bg-[#201915] px-3 py-2 text-xs font-medium text-[#231812] dark:text-[#F7F1E7] hover:bg-[#EDE3D4] dark:hover:bg-[#2A201B] transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            New Check
+          </button>
         </div>
       </div>
     </div>

@@ -239,7 +239,7 @@ export default function ForecastPage() {
                 step={5}
                 value={poshanBoost}
                 onChange={(e) => setPoshanBoost(parseInt(e.target.value, 10))}
-                className="w-full accent-teal-500"
+                className="atelier-slider"
               />
             </div>
 
@@ -248,7 +248,7 @@ export default function ForecastPage() {
                 <label htmlFor="sim-iron-boost" className="text-slate-300">
                   Iron &amp; Vit-A Supplementation Boost
                 </label>
-                <span className="font-mono font-bold text-purple-300 tabular-nums">+{ironBoost}%</span>
+                <span className="font-mono font-bold text-amber-300 tabular-nums">+{ironBoost}%</span>
               </div>
               <input
                 id="sim-iron-boost"
@@ -258,7 +258,7 @@ export default function ForecastPage() {
                 step={5}
                 value={ironBoost}
                 onChange={(e) => setIronBoost(parseInt(e.target.value, 10))}
-                className="w-full accent-purple-500"
+                className="atelier-slider"
               />
             </div>
           </div>
@@ -310,13 +310,14 @@ export default function ForecastPage() {
                       dataKey="high_range"
                       name="80% Uncertainty Band"
                       stroke="none"
-                      fill="#ef444425"
+                      fill="#A67B4425"
                     />
                     <Line
                       type="monotone"
                       dataKey="high_baseline"
                       name="High Baseline"
-                      stroke="#ef4444"
+                      stroke="#75675C"
+                      strokeDasharray="5 4"
                       strokeWidth={2}
                       dot={false}
                     />
@@ -324,9 +325,9 @@ export default function ForecastPage() {
                       type="monotone"
                       dataKey="high_simulated"
                       name="High w/ Intervention"
-                      stroke="#14b8a6"
+                      stroke="#A67B44"
                       strokeWidth={2.5}
-                      dot={{ r: 3.5, fill: "#14b8a6" }}
+                      dot={{ r: 3.5, fill: "#A67B44" }}
                     />
                   </>
                 ) : (
@@ -336,13 +337,14 @@ export default function ForecastPage() {
                       dataKey="medium_range"
                       name="80% Uncertainty Band"
                       stroke="none"
-                      fill="#f59e0b22"
+                      fill="#A67B4422"
                     />
                     <Line
                       type="monotone"
                       dataKey="medium_baseline"
                       name="Medium Baseline"
-                      stroke="#f59e0b"
+                      stroke="#75675C"
+                      strokeDasharray="5 4"
                       strokeWidth={2}
                       dot={false}
                     />
@@ -350,9 +352,9 @@ export default function ForecastPage() {
                       type="monotone"
                       dataKey="medium_simulated"
                       name="Medium w/ Intervention"
-                      stroke="#14b8a6"
+                      stroke="#A67B44"
                       strokeWidth={2.5}
-                      dot={{ r: 3.5, fill: "#14b8a6" }}
+                      dot={{ r: 3.5, fill: "#A67B44" }}
                     />
                   </>
                 )}

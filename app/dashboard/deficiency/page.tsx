@@ -102,25 +102,25 @@ export default function DeficiencyPage() {
             {
               label: "Zero Deficiencies",
               val: data.totals.zero_def,
-              color: "#34d399",
+              color: "#226048",
               sub: "Routine ICDS follow-up",
             },
             {
               label: "Single Deficiency",
               val: data.totals.one_def,
-              color: "#60a5fa",
+              color: "#845E2C",
               sub: "Targeted supplementation",
             },
             {
               label: "Dual Co-Morbidity (2)",
               val: data.totals.two_def,
-              color: "#f59e0b",
+              color: "#A67B44",
               sub: "Priority diet + IFA plan",
             },
             {
               label: "Severe Cluster (3+)",
               val: data.totals.three_plus_def,
-              color: "#ef4444",
+              color: "#A8432E",
               sub: "Immediate medical review",
             },
           ].map((c) => (
@@ -146,23 +146,24 @@ export default function DeficiencyPage() {
           <h3 className="text-sm font-semibold text-white mb-4">Deficiency Radar</h3>
           <ResponsiveContainer width="100%" height={260}>
             <RadarChart data={radarData}>
-              <PolarGrid stroke="rgba(148,163,184,0.14)" />
-              <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11, fill: "#94a3b8" }} />
+              <PolarGrid stroke="rgba(132,94,44,0.18)" />
+              <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11, fill: "#75675C" }} />
               <Radar
                 name="Prevalence %"
                 dataKey="value"
-                stroke="#14b8a6"
-                fill="#14b8a6"
-                fillOpacity={0.18}
-                strokeWidth={2}
+                stroke="#A67B44"
+                fill="#A67B44"
+                fillOpacity={0.2}
+                strokeWidth={2.2}
               />
               <Tooltip
                 formatter={(v: number) => `${v}%`}
                 contentStyle={{
-                  background: "#0b1220",
-                  border: "1px solid #334155",
+                  background: "var(--bg-surface, #ffffff)",
+                  border: "1px solid var(--border-subtle, #e4dacb)",
                   borderRadius: 10,
                   fontSize: 12,
+                  color: "var(--text-primary, #231812)",
                 }}
               />
             </RadarChart>
@@ -176,7 +177,7 @@ export default function DeficiencyPage() {
               <XAxis type="number" tick={{ fontSize: 10 }} domain={[0, maxPct + 2]} />
               <YAxis type="category" dataKey="subject" tick={{ fontSize: 11 }} width={85} />
               <Tooltip content={<CustomTooltip />} />
-              <Bar dataKey="value" name="Prevalence" fill="#14b8a6" radius={[0, 5, 5, 0]} />
+              <Bar dataKey="value" name="Prevalence" fill="#A67B44" radius={[0, 5, 5, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>

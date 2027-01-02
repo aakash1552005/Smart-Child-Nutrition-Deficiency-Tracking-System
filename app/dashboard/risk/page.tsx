@@ -16,9 +16,9 @@ import { useDashboardContext } from "@/components/dashboard/DashboardContext";
 import { KARNATAKA_DISTRICTS } from "@/lib/constants";
 
 const RC: Record<string, string> = {
-  High: "#ef4444",
-  Medium: "#f59e0b",
-  Low: "#14b8a6",
+  High: "#A8432E",
+  Medium: "#A67B44",
+  Low: "#226048",
 };
 const RI: Record<string, any> = {
   High: AlertTriangle,
