@@ -252,11 +252,11 @@ export default function AuthPage() {
       className="min-h-screen flex items-center justify-center p-4 sm:p-6 md:p-10 relative overflow-hidden"
       style={{
         background:
-          "radial-gradient(circle at 22% 20%, rgba(166,123,68,0.22) 0%, transparent 45%), radial-gradient(circle at 80% 80%, rgba(132,94,44,0.26) 0%, transparent 48%), linear-gradient(135deg, #16110E 0%, #231812 52%, #1A130F 100%)",
+          "radial-gradient(circle at 18% 18%, rgba(196,154,96,0.18) 0%, transparent 46%), radial-gradient(circle at 82% 82%, rgba(166,123,68,0.15) 0%, transparent 48%), linear-gradient(135deg, #EDE4D4 0%, #FBF8F3 52%, #EAE0CE 100%)",
       }}
     >
       {/* Centered Editorial Orbis Split Card matching CNIT Cashmere & Espresso theme */}
-      <div className="relative w-full max-w-[920px] min-h-[560px] rounded-[24px] bg-[#FBF8F3] border border-[#E4DACB]/40 shadow-[0_32px_90px_rgba(12,8,5,0.62)] overflow-hidden grid grid-cols-1 lg:grid-cols-2">
+      <div className="relative w-full max-w-[920px] min-h-[560px] rounded-[24px] bg-[#FFFFFF] border border-[#DFD2C0] shadow-[0_28px_80px_rgba(35,24,18,0.16)] overflow-hidden grid grid-cols-1 lg:grid-cols-2">
         {/* Espresso & Burnished Brass Hero Panel */}
         <div
           className={`relative flex flex-col justify-between p-8 sm:p-10 lg:p-12 text-[#FBF8F3] overflow-hidden transition-all duration-300 ${
