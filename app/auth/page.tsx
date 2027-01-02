@@ -59,14 +59,14 @@ function FloatingBronzeOrbs({ isSignup }: { isSignup: boolean }) {
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
       {/* Large warm 3D champagne-bronze sphere */}
       <div
-        className={`orb-float-slow absolute -bottom-16 w-60 h-60 rounded-full ${
-          isSignup ? "-left-10" : "-right-10"
+        className={`orb-float-slow absolute -bottom-24 w-60 h-60 rounded-full opacity-90 ${
+          isSignup ? "-left-14" : "-right-12"
         }`}
         style={{
           background:
-            "radial-gradient(circle at 32% 26%, #F3DEC0 0%, #C89B62 30%, #845E2C 66%, #231812 100%)",
+            "radial-gradient(circle at 32% 26%, #E8CFA8 0%, #B88B52 32%, #745023 68%, #231812 100%)",
           boxShadow:
-            "inset -20px -24px 40px rgba(18,12,8,0.62), 0 26px 52px rgba(18,12,8,0.42)",
+            "inset -20px -24px 40px rgba(18,12,8,0.68), 0 26px 52px rgba(18,12,8,0.45)",
         }}
       />
       {/* Medium warm toasted-cream & caramel sphere */}
@@ -309,15 +309,15 @@ export default function AuthPage() {
               <button
                 type="button"
                 onClick={() => switchModeWithWave(isSignup ? "signin" : "signup")}
-                className="px-6 py-2.5 rounded-full border border-[#DFBD8B]/70 text-xs font-semibold tracking-wide text-[#FBF8F3] hover:bg-[#FBF8F3] hover:text-[#231812] transition-colors"
+                className="px-6 py-2.5 rounded-full border border-[#DFBD8B]/75 bg-[#1C120D]/40 backdrop-blur-sm text-xs font-semibold tracking-wide text-[#FBF8F3] hover:bg-[#FBF8F3] hover:text-[#231812] transition-colors"
               >
                 {isSignup ? "Sign In" : "Create Account"}
               </button>
             </div>
           </div>
 
-          <div className="relative z-10 flex items-center gap-2 text-[11px] text-[#D9CCBD]/80">
-            <ShieldCheck size={14} className="shrink-0 text-[#C89B62]" />
+          <div className="relative z-10 inline-flex w-fit items-center gap-2 rounded-full bg-[#1C120D]/50 backdrop-blur-sm border border-[#C89B62]/20 px-3 py-1.5 text-[11px] text-[#EDE3D4]">
+            <ShieldCheck size={14} className="shrink-0 text-[#DFBD8B]" />
             <span>Karnataka WCD Dept. · District RLS Secured</span>
           </div>
         </div>
